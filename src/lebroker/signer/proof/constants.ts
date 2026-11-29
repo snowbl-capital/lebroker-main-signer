@@ -1,3 +1,5 @@
+import { DAY_MS } from "../../core/model"
+
 /** Main's proofs: lebroker's domain, on no chain in particular but Ethereum's id. */
 const SUB_ACCOUNT_PROOF_DOMAIN = { name: "lebroker", version: "1", chainId: 1 } as const
 
@@ -34,6 +36,6 @@ const MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES = {
 } as const
 
 /** A proof lasts at most a day: it is signed right before the key is created. */
-const MAX_PROOF_LIFETIME_MS = 24 * 60 * 60 * 1000
+const MAX_PROOF_LIFETIME_MS = DAY_MS
 
 export { MAIN_LIGHTER_ACCOUNT_PROOF_TYPES, MAX_PROOF_LIFETIME_MS, SUB_ACCOUNT_PROOF_DOMAIN, MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES }

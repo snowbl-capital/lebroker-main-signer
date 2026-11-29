@@ -10,8 +10,9 @@ import type {
   SignatureRequestReason,
   SignatureStep,
 } from "../../lebroker/accounts/model"
-import type { VenueId } from "../../lebroker/core/model"
-import type { Address } from "viem"
+import type { Network, VenueId } from "../../lebroker/core/model"
+import type { Address, Hex } from "viem"
+import type { SignatureChainProps } from "./builders/types"
 import type { ReadDepositAddress, SignableRequestProps } from "../types"
 
 /** Typed data of any shape, bigints and all, as a venue's builder makes it. */
@@ -45,8 +46,8 @@ type RequestOfProps = {
   depositVenue?: VenueId | null
   /** That venue's address for Main, as the signing side read it from the venue; none read by default. */
   depositAddress?: ReadDepositAddress
-  /** The recipients Main's address book approves, as the Main signer reads it; none read, as in the browser, by default. */
-  approvedRecipients?: readonly string[]
+  /** The recipients Main's signed address book approves, as the signing side read it: every sub-account by default, null for none read. */
+  approvedRecipients?: readonly string[] | null
   /** The sub-accounts other users share with the user, as the service lists them: the fixtures' by default. */
   shared?: SignableRequestProps["shared"]
   /** When it was asked, in ms. */
@@ -63,6 +64,41 @@ type WiredTypedData = Extract<SignableRequestProps["request"]["payload"], { kind
 type RegistrationMessageProps = { accountIndex: number; apiKeyIndex: number }
 
 /** A Hyperliquid transfer from Main to `destination`, the sub-account by default, read with these approved recipients. */
-type TransferToProps = { approvedRecipients?: readonly string[]; destination?: Address }
+type TransferToProps = { approvedRecipients?: readonly string[] | null; destination?: Address }
 
-export type { RegistrationMessageProps, RequestOfProps, TransferToProps, WiredTypedData, WireProps }
+/** `validUntil` and `nonce` in milliseconds. */
+type ApproveAgentProps = {
+  agentAddress: Address
+  name: string
+  validUntil: number
+  nonce: number
+  network: Network
+} & SignatureChainProps
+
+/** `amount` in USDC; `domain`: the destination's CCTP domain; `nonce` in milliseconds. */
+type CctpSendProps = {
+  destination: Address
+  amount: number
+  domain: number
+  nonce: number
+  network: Network
+} & SignatureChainProps
+
+/** `expiry`, `ts` in milliseconds. */
+type CreateProxyProps = { proxy: Address; expiry: number; salt: number; ts: number }
+
+type DepositWalletCall = { target: Address; value: bigint; data: Hex }
+
+type DepositWalletBatchProps = { wallet: Address; nonce: bigint; deadline: bigint; calls: readonly DepositWalletCall[] }
+
+export type {
+  RegistrationMessageProps,
+  RequestOfProps,
+  TransferToProps,
+  WiredTypedData,
+  WireProps,
+  ApproveAgentProps,
+  CctpSendProps,
+  CreateProxyProps,
+  DepositWalletBatchProps,
+}

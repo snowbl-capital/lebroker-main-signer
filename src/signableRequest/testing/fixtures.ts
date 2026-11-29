@@ -86,7 +86,7 @@ function requestOf({
   gmxUsdcPermit,
   depositVenue = null,
   depositAddress,
-  approvedRecipients,
+  approvedRecipients = APPROVED,
   shared = SHARED,
   askedAt = ASKED_AT,
   now = askedAt,
@@ -130,7 +130,7 @@ function requestOf({
     hyperliquidAgentName: HYPERLIQUID_AGENT_NAME,
     asterAgentName: ASTER_AGENT_NAME,
     ...(depositAddress === undefined ? {} : { depositAddress }),
-    ...(approvedRecipients === undefined ? {} : { approvedRecipients }),
+    ...(approvedRecipients === null ? {} : { approvedRecipients }),
     now,
   }
 }
@@ -140,6 +140,9 @@ function registrationMessage({ accountIndex, apiKeyIndex }: RegistrationMessageP
   const hex = (value: number) => `0x${value.toString(16).padStart(16, "0")}`
   return `Register Lighter Account\n\npubkey: 0x${"ab".repeat(40)}\nnonce: ${hex(7)}\naccount index: ${hex(accountIndex)}\napi key index: ${hex(apiKeyIndex)}\nOnly sign this message for a trusted client!`
 }
+
+/** Every sub-account above, approved in Main's address book: what the browser reads unless a test says otherwise. */
+const APPROVED: readonly string[] = [SUB, CLOSED_SUB, SHARED_SUB, CLOSED_SHARED_SUB]
 
 export {
   AGENT,

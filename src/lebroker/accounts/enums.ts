@@ -58,11 +58,11 @@ enum SignatureRequestReason {
 /** Where a request stands: waiting and deferred ones are open, the others settled and out of the banner. */
 enum SignatureRequestState {
   WAITING = "waiting",
-  /** Put off with Later: back in the banner once its time is up. */
+  /** Put off with Later, before Decline replaced it: back in the banner once its time is up. */
   DEFERRED = "deferred",
   SIGNED = "signed",
   EXPIRED = "expired",
-  /** What it was for no longer needs it: a newer request replaced it, or its account closed. */
+  /** What it was for no longer needs it: a newer request replaced it, its account closed, or Main declined it. */
   CANCELLED = "cancelled",
   /** Signed, then refused by its venue: `outcome` says why. */
   FAILED = "failed",

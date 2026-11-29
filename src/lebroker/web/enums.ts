@@ -31,11 +31,15 @@ enum ApiPath {
   MARKET_EVENTS = "/v1/markets/events",
   STRATEGIES = "/v1/strategies",
   ORDER_MINIMUM = "/v1/order-minimum",
+  /** A pair's cost to open or close over the last days, from the market-data recorder. */
+  PAIR_COST_HISTORY = "/v1/pair-cost-history",
   CHANNELS = "/v1/channels",
   TELEGRAM_CHAT = "/v1/channels/telegram/chat",
   MARGIN_KEEPER = "/v1/margin-keeper",
   MARGIN_KEEPER_SUMMARY = "/v1/margin-keeper/summary",
   MARGIN_KEEPER_RESUME = "/v1/margin-keeper/resume",
+  /** An account's protection near liquidation, for all its bots. */
+  NEAR_LIQUIDATION = "/v1/near-liquidation",
   /** The session's wallet's margin moves by hand between its venue accounts; `/quote` after it says what one would get. */
   MARGIN_MOVES = "/v1/margin-moves",
   /** The session's wallet's venue setups for margin moves through LaMarge; a venue's id after it runs one. */
@@ -47,7 +51,7 @@ enum ApiPath {
   SETTINGS = "/v1/settings",
   /** Every account's figures at a glance, read-only: the Dashboard matches them to the user's accounts. */
   ORGANIZATION = "/v1/organization",
-  /** What waits for Main's signature: the open requests; `/<id>/sign` and `/<id>/defer` after it. */
+  /** What waits for Main's signature: the open requests; `/<id>/sign` and `/<id>/cancel` after it. */
   SIGNATURE_REQUESTS = "/v1/signature-requests",
   /** What the bell shows: what runs now and what happened, with the user's read mark; `/read` after it moves the mark. */
   INBOX = "/v1/inbox",

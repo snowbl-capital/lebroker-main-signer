@@ -2,24 +2,17 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { VenueId } from "../../../core/model"
 import { MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES, SUB_ACCOUNT_PROOF_DOMAIN } from "../../../signer/model"
 import { getAddress } from "viem"
-import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { BybitDepositState } from "../../hooks/bybitKey/useBybitKeyQuery/enums"
 import { VenueDepositAddressError } from "./enums"
+import type { AnsweringProps, BybitBodyProps } from "./types"
 import { venueDepositAddress } from "./venueDepositAddress"
 
 const MAIN = "0x1111111111111111111111111111111111111111"
 const BYBIT = getAddress("0x52c336060d171d2f27baa3d1d3b156fb4a79289c")
 
 /** The executor's answer for Main's Bybit deposit address: `signer`'s `MainBybitDepositAddress` of `BYBIT` for `main`. */
-async function bybitBody({
-  main,
-  signer = main,
-  state = BybitDepositState.SIGNED,
-}: {
-  main: PrivateKeyAccount
-  signer?: PrivateKeyAccount
-  state?: BybitDepositState
-}) {
+async function bybitBody({ main, signer = main, state = BybitDepositState.SIGNED }: BybitBodyProps) {
   const message = {
     owner: "owner-1",
     account: "main-1",
@@ -46,7 +39,7 @@ async function bybitBody({
 }
 
 /** The executor answering `body` to the next read. */
-function answering({ body }: { body: unknown }) {
+function answering({ body }: AnsweringProps) {
   return spyOn(globalThis, "fetch").mockResolvedValue(Response.json(body))
 }
 /** Lighter's intent address, checksummed, as the read gives it whatever case Lighter answers in. */
