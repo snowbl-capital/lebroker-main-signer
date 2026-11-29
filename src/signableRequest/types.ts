@@ -17,18 +17,13 @@ import type { AsterAgentKind } from "../lebroker/venues/model"
 import type { SignatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
 import type { AccountView, SessionUser, SharedAccountView } from "../lebroker/web/types"
 import type { SignableRefusal, SignSummaryText } from "./enums"
+import type { SignatureRequestKind } from "../lebroker/accounts/model"
+import type { Address, Hex } from "viem"
 
 type SignableAccount = Pick<AccountView, "id" | "name" | "kind" | "state" | "address">
 
 /** A sub-account another user shares with the user, with its owner's address: it's named with it where funds go to it. */
 type SharedSignableAccount = SignableAccount & Pick<SharedAccountView, "ownerAddress">
-
-/**
- * An account funds from Main may go to, as the rules read it: one of the user's own, or a sub-account shared with them
- * named with its owner. `approved`: whether funds from Main may go to it, every account in the browser, only those
- * Main's own address book names where the signing side reads it.
- */
-type RuleAccount = SignableAccount & { approved: boolean }
 
 type SignableRequestProps = {
   request: Pick<SignatureRequestView, "kind" | "reason" | "venue" | "accountId" | "createdAt" | "payload">
@@ -39,8 +34,8 @@ type SignableRequestProps = {
   /**
    * The sub-accounts other users share with the user, as the service lists them beside their own: where a transfer
    * from Main may send funds too, inside a venue, each named with its owner. A grant is its grantor's word alone, so
-   * where the signing side reads Main's address book, funds go to one only once an entry of Main's own approves it,
-   * as to the user's own sub-accounts. None by default.
+   * funds go to one only once an entry of Main's own address book approves it, as to the user's own sub-accounts. None
+   * by default.
    */
   shared?: readonly SharedSignableAccount[] | undefined
   /** The chain the wallet shows; null when it says none. */
@@ -68,9 +63,9 @@ type SignableRequestProps = {
   lighterAccounts?: ReadonlyMap<number, string> | undefined
   /**
    * The recipients Main's own key approves now in its address book, each entry's signature checked by the signing
-   * side itself against Main's own address and its own deployment, the latest entry naming an address holding, never
-   * the service's word: funds from Main to another of the user's accounts go to one of them only. Absent in the
-   * browser, where the wallet's own prompt is the user's check.
+   * side itself against Main's own address, the latest entry naming an address holding, never the service's word:
+   * funds from Main to another of the user's accounts go to one of them only. Absent where it wasn't read: such a
+   * request is refused.
    */
   approvedRecipients?: readonly string[] | undefined
   /**
@@ -112,7 +107,7 @@ type NotSignableProps = { refusal: string }
  * when it was asked and when it's read, in ms. `askedAt` bounds what lebroker asks for a fixed time after it asks;
  * `now` checks the windows the request's contents name, which may close before the request leaves the banner.
  */
-type RuleProps = Omit<SignableRequestProps, "now" | "accounts"> & { accounts: readonly RuleAccount[]; askedAt: number; now: number }
+type RuleProps = Omit<SignableRequestProps, "now"> & { askedAt: number; now: number }
 
 type TypedRuleProps = RuleProps & { typedData: TypedDataPayload }
 
@@ -137,13 +132,7 @@ type ExpectedTypesProps = {
 
 type QueryFieldsProps = { query: string; names: readonly string[] }
 
-type RecipientSubAccountProps = { address: unknown; accounts: readonly RuleAccount[] }
-
-/**
- * The user's accounts and the sub-accounts shared with them as the service lists them, and the recipients Main's
- * address book approves, where it's read.
- */
-type ApprovalsProps = Pick<SignableRequestProps, "accounts" | "shared" | "approvedRecipients">
+type RecipientSubAccountProps = Pick<SignableRequestProps, "accounts" | "approvedRecipients"> & { address: unknown }
 
 type SameAddressProps = { address: unknown; other: string }
 
@@ -287,66 +276,282 @@ type RelaySummaryProps = { bridge: unknown; action: string; chainId: number | nu
 /** The deposit address the browser read for Main, which a bridge into Bybit may pay. */
 type ProvenDepositProps = { depositAddress: ReadDepositAddress | undefined }
 
+/** The user's accounts and the sub-accounts shared with them, as the service lists them. */
+type RuleAccountsProps = Pick<SignableRequestProps, "accounts" | "shared">
+
+/** Typed data, and the domain fields it names. */
+type SdkTypesProps = ChainOfProps & { names: readonly string[] }
+
+/** A take paid inside a venue, Main signing its payment, and the deposit address the browser read for Main, if any. */
+type VenueTakeProps = { take: LaMargeTake; user: Pick<SessionUser, "address">; depositAddress: ReadDepositAddress | undefined }
+
+/** Whom a take inside a venue delivers to, and Main, who signs its payment. */
+type TakeRecipientLinesProps = { recipient: string; user: Pick<SessionUser, "address"> }
+
+type HyperliquidApprovalProps = { signatureChainId?: number; validDays?: number; name?: string }
+
+type AsterApprovalProps = { kind?: AsterAgentKind; agentName?: string }
+
+type GmxApprovalProps = { days?: number; orders?: number; subaccount?: string }
+
+type GmxPermitProps = { days?: number }
+
+type AsterMessageProps = { msg: string; chainId: number }
+
+type AsterTransferProps = { to: string; user?: string }
+
+type AsterTakeProps = { fill?: Partial<LaMargeTake["fills"][number]> }
+
+type TakeMessageAtProps = { ms: number }
+
+type AsterTakeRequestProps = {
+  msg?: string
+  take?: LaMargeTake | null
+  kind?: SignatureRequestKind
+  reason?: SignatureRequestReason
+  depositVenue?: VenueId | null
+  depositAddress?: ReadDepositAddress
+}
+
+type LighterTransferTextProps = {
+  to?: number
+  amount?: bigint
+  fee?: bigint
+  apiKey?: number
+  asset?: number
+  fromRoute?: number
+  chainId?: number
+  fill?: string
+}
+
+type LighterTakeRequestProps = {
+  message?: string
+  take?: LaMargeTake | null
+  kind?: SignatureRequestKind
+  reason?: SignatureRequestReason
+  lamarge?: LaMargeRequestContext
+  depositVenue?: VenueId | null
+  depositAddress?: ReadDepositAddress
+}
+
+type SendAssetProps = {
+  destination: Address
+  signatureChainId?: number
+  sourceDex?: string
+  destinationDex?: string
+}
+
+type LighterProofProps = { owner?: string; account?: string }
+
+type LockPaymentProps = {
+  to?: string
+  receiveChainId?: string
+  receiveToken?: string | undefined
+  receiveEscrow?: string
+  receiveRecipient?: string
+  amount?: string
+  amountOut?: string
+}
+
+type PermitProps = { spender?: string }
+
+type SignInProps = { host: string }
+
+type MainLighterTransferTextProps = { to?: number; apiKey?: number; fee?: bigint; fromRoute?: number }
+
+type FastTextProps = { to?: number; amount?: bigint; memo?: string }
+
+type FastProps = {
+  message?: string
+  depositVenue?: VenueId | null
+  depositAddress?: { venue: VenueId; address: string } | null
+  from?: string
+}
+
+type TransferDataProps = { to?: Address; amount?: bigint }
+
+type BatchProps = {
+  wallet?: Address
+  calls?: { target: Address; value: bigint; data: Hex }[]
+  deadline?: bigint
+  depositAddress?: { venue: VenueId; address: string; payTo?: string } | null
+  depositVenue?: VenueId | null
+}
+
+type PerpsToWalletProps = {
+  account?: Address
+  to?: Address
+  token?: Address
+  fee?: bigint
+  amount?: bigint
+  ts?: bigint
+  depositVenue?: VenueId
+}
+
+type IntoLighterProps = {
+  destination?: Address
+  amount?: number
+  venue?: VenueId
+  signatureChainId?: number
+  /** Fields written over the withdrawal's message, as a host would change them. */
+  message?: Record<string, unknown>
+  /** None, for a plain withdrawal. */
+  depositVenue?: VenueId | null
+  /** None read, null. */
+  depositAddress?: { venue: VenueId; address: string } | null
+}
+
+type IntoBybitProps = {
+  destination?: Address
+  amount?: number
+  /** The CCTP domain it pays on: Arbitrum's is 3, Polygon's 7. */
+  domain?: number
+  depositVenue?: VenueId | null
+  /** None read, null. */
+  depositAddress?: { venue: VenueId; address: string } | null
+  /** Fields written over the send's message, as a host would change them. */
+  message?: Record<string, unknown>
+}
+
+type OnArbitrumToProps = { take: LaMargeTake; recipient: string }
+
+type PolymarketSendProps = { to?: string; amount?: string; data?: string; ts?: number; send?: Partial<LaMargeSend> }
+
+type HyperliquidSendProps = { to?: string; recipient?: string }
+
+type AsterSendProps = { to?: string; recipient?: string; id?: string }
+
+type HypercoreBridgeProps = { recipient?: string; order?: unknown }
+
+type TypedAskProps = { typedData: object; bridge: unknown; deposit?: string }
+
+type CallAskProps = { to: `0x${string}`; data: `0x${string}`; bridge: unknown }
+
+type LockPayment = {
+  payer: string
+  swapId: string
+  recipient: string
+  amount: string
+  hashlock: string
+  refundAt: string
+  deadline: string
+  orderId: string
+  sequence: string
+  amountOut: string
+  receiveChainId: string
+  receiveToken: string | undefined
+  receiveEscrow: string | undefined
+  receiveRecipient: string
+  dex: string
+}
+
+type PayTakeProps = { escrow?: string; into?: string; receiveChainId?: string; receiveEscrow?: string; payments?: LockPayment[] }
+
+type LighterTakeAnswerProps = { fill?: Partial<LaMargeTake["fills"][number]>; lighter?: LaMargeTake["lighter"] | null }
+
+type MainLighterTransferProps = { message?: string; lighterAccounts?: ReadonlyMap<number, string> | null }
+
+type HexTextProps = { text: string }
+
 export type {
-  PolymarketDeletionProps,
-  GmxApprovalRuleProps,
-  GmxPermitRuleProps,
+  AllowedChainProps,
+  AmountProps,
   AsterAgentTerms,
-  LaMargeSendRuleProps,
-  SendTypedProps,
-  ApprovalsProps,
+  AsterApprovalProps,
+  AsterMessageProps,
+  AsterSendProps,
+  AsterTakeProps,
+  AsterTakeRequestProps,
+  AsterTransferProps,
+  AtMostProps,
+  AttestedDeliveryProps,
+  BatchProps,
+  CallAskProps,
+  ChainOfProps,
+  DelegateProps,
   DeliveryVenueProps,
   DeploymentEscrowsProps,
   DeploymentOfProps,
-  LaMargeDeploymentPins,
-  AllowedChainProps,
-  AmountProps,
-  AtMostProps,
-  ChainOfProps,
-  DelegateProps,
-  DepositWithdrawalRuleProps,
   DepositMessageRuleProps,
-  LighterMessageProps,
+  DepositWithdrawalRuleProps,
   ExpectedDomainProps,
   ExpectedTypesProps,
+  FastProps,
+  FastTextProps,
   FeeNamedFillsProps,
+  GmxApprovalProps,
+  GmxApprovalRuleProps,
+  GmxPermitProps,
+  GmxPermitRuleProps,
   HexIndexProps,
+  HexTextProps,
+  HypercoreBridgeProps,
+  HyperliquidApprovalProps,
+  HyperliquidSendProps,
+  IntoBybitProps,
+  IntoLighterProps,
   KeepsValueProps,
   LaMargeCheckProps,
+  LaMargeDeploymentPins,
   LaMargeMessageRuleProps,
+  LaMargeSendRuleProps,
   LaMargeTypedProps,
   LaMargeTypedRuleProps,
+  LighterMessageProps,
+  LighterProofProps,
+  LighterTakeAnswerProps,
   LighterTakeProps,
+  LighterTakeRequestProps,
+  LighterTransferTextProps,
+  LockPayment,
+  LockPaymentProps,
+  MainLighterTransferProps,
+  MainLighterTransferTextProps,
   MessageRuleProps,
   NotSignableProps,
+  OnArbitrumToProps,
+  PayTakeProps,
+  PermitProps,
+  PerpsToWalletProps,
+  PolymarketDeletionProps,
+  PolymarketSendProps,
+  ProvenDepositProps,
   QueryFieldsProps,
   ReadDepositAddress,
   RecipientSubAccountProps,
   RefuseProps,
-  RuleAccount,
+  RelayCallRuleProps,
+  RelayRuleProps,
+  RelaySummaryProps,
+  RelayTypedRuleProps,
+  RuleAccountsProps,
   RuleProps,
   SameAddressProps,
   SameDomainValueProps,
+  SdkTypesProps,
+  SendAssetProps,
+  SendTypedProps,
   SharedSignableAccount,
+  Signable,
+  SignableAccount,
+  SignableRequestProps,
   SignedDepositDeliveryProps,
   SignedVenueOnProps,
-  AttestedDeliveryProps,
-  Signable,
-  SignableRequestProps,
+  SignInProps,
   SignSummary,
   StartedByProps,
   SteppedProps,
   SummaryLine,
+  TakeMessageAtProps,
   TakePaymentsProps,
+  TakeRecipientLinesProps,
   ToAccountProps,
+  TransferDataProps,
+  TypedAskProps,
   TypedRuleProps,
   UnitsProps,
   UntilProps,
   ValueProps,
   VenueOfProps,
-  RelayRuleProps,
-  RelayTypedRuleProps,
-  RelayCallRuleProps,
-  RelaySummaryProps,
-  ProvenDepositProps,
+  VenueTakeProps,
 }

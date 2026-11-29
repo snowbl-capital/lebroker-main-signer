@@ -1,6 +1,8 @@
 import { ESCROW_DEPLOYMENTS, type DeploymentManifest, type TakeFill } from "@lamarge/sdk/protocol"
 import { AccountKind, AccountState } from "../lebroker/accounts/model"
-import { shortAddress } from "../lebroker/core/model"
+import { EIP712_DOMAIN } from "../lebroker/accounts/model"
+import { ChainId, VenueId, shortAddress } from "../lebroker/core/model"
+import { getAddress } from "viem"
 import { formatDate } from "../helpers/formatDate/formatDate"
 import { sameAddress } from "../lebroker/web/helpers/sameAddress/sameAddress"
 import { sharedAccountName } from "../lebroker/web/helpers/sharedAccountName/sharedAccountName"
@@ -9,7 +11,6 @@ import { NotSignable } from "./errors"
 import type {
   AllowedChainProps,
   AmountProps,
-  ApprovalsProps,
   AtMostProps,
   ChainOfProps,
   DeploymentEscrowsProps,
@@ -18,12 +19,14 @@ import type {
   FeeNamedFillsProps,
   HexIndexProps,
   LaMargeCheckProps,
+  ProvenDepositProps,
   QueryFieldsProps,
   RecipientSubAccountProps,
   RefuseProps,
-  RuleAccount,
+  RuleAccountsProps,
   SameAddressProps,
   SameDomainValueProps,
+  SignableAccount,
   SignSummary,
   SteppedProps,
   ToAccountProps,
@@ -68,7 +71,7 @@ function expectDomain({ typedData, domain }: ExpectedDomainProps): void {
  * and the message carries its fields and none more: nothing a wallet would hash differently from what's shown.
  */
 function expectTypes({ typedData, types, primaryType }: ExpectedTypesProps): void {
-  const own = Object.entries(typedData.types).filter(entry => entry[0] !== "EIP712Domain")
+  const own = Object.entries(typedData.types).filter(entry => entry[0] !== EIP712_DOMAIN)
   const expected = Object.entries(types)
   const same =
     typedData.primaryType === primaryType &&
@@ -92,10 +95,10 @@ function queryFields({ query, names }: QueryFieldsProps): Record<string, string>
 
 /**
  * The open sub-account at an address funds from Main may go to: one of the user's own, or one shared with them, as
- * the service lists them, and, where the signing side reads Main's address book, only one an entry signed by Main's
- * own key approves. Every rule that sends from Main to another account passes here.
+ * the service lists them, and only one an entry of Main's address book, signed by Main's own key, approves. Every rule
+ * that sends from Main to another account passes here.
  */
-function recipientSubAccount({ address, accounts }: RecipientSubAccountProps) {
+function recipientSubAccount({ address, accounts, approvedRecipients }: RecipientSubAccountProps): SignableAccount {
   const account =
     accounts.find(
       listed =>
@@ -104,23 +107,13 @@ function recipientSubAccount({ address, accounts }: RecipientSubAccountProps) {
         listed.address !== null &&
         isAddress({ address, other: listed.address }),
     ) ?? refuse({ refusal: SignableRefusal.NOT_YOUR_ACCOUNT })
-  if (!account.approved) {
+  if (approvedRecipients === undefined) {
+    return refuse({ refusal: SignableRefusal.ADDRESS_BOOK_UNREAD })
+  }
+  if (!approvedRecipients.some(other => isAddress({ address: account.address, other }))) {
     refuse({ refusal: SignableRefusal.NOT_IN_ADDRESS_BOOK })
   }
   return account
-}
-
-/**
- * The accounts funds from Main may go to, each with whether they may: the user's own, then the sub-accounts shared
- * with them, each named with its owner; approved, every one where no address book is read, as in the browser, only
- * those whose address an approved recipient names otherwise. Set here, whatever the accounts said before.
- */
-function withApprovals({ accounts, shared = [], approvedRecipients }: ApprovalsProps): RuleAccount[] {
-  const listed = [...accounts, ...shared.map(account => ({ ...account, name: sharedAccountName({ account }) }))]
-  return listed.map(account => ({
-    ...account,
-    approved: approvedRecipients === undefined || approvedRecipients.some(other => isAddress({ address: account.address, other })),
-  }))
 }
 
 /** The chain a typed message is signed on, as its domain names it. */
@@ -217,6 +210,22 @@ function stepped({ summary, step }: SteppedProps): SignSummary {
   return { ...summary, action: `${SignSummaryText.STEP} ${step.index} ${SignSummaryText.STEP_OF} ${step.total}: ${summary.action}` }
 }
 
+/** The accounts funds from Main may go to: the user's own, then the sub-accounts shared with them, each named with its owner. */
+function ruleAccounts({ accounts, shared = [] }: RuleAccountsProps): SignableAccount[] {
+  return [...accounts, ...shared.map(account => ({ ...account, name: sharedAccountName({ account }) }))]
+}
+
+/**
+ * Main's Bybit deposit address, as the browser recovered Main's own signature of it on Arbitrum, the chain Main signs it
+ * for: what a bridge into Bybit may pay. None for any other venue, or where nothing was read.
+ */
+function provenDeposit({ depositAddress }: ProvenDepositProps): { address: `0x${string}`; chainId: number } | undefined {
+  if (depositAddress?.venue !== VenueId.BYBIT) {
+    return undefined
+  }
+  return { address: getAddress(depositAddress.address), chainId: ChainId.ARBITRUM }
+}
+
 export {
   allowedChain,
   amount,
@@ -237,5 +246,6 @@ export {
   toAccount,
   until,
   wholeNumber,
-  withApprovals,
+  ruleAccounts,
+  provenDeposit,
 }

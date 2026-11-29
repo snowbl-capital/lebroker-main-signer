@@ -2,11 +2,12 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { getAddress } from "viem"
 import { LighterAccountAddressesError } from "./enums"
 import { lighterAccountAddresses } from "./lighterAccountAddresses"
+import type { AnswerProps } from "./types"
 
 const MAIN = getAddress("0x1111111111111111111111111111111111111111")
 
 /** Lighter's public read of one account, by its index, in the case Lighter answers in. */
-function answer({ index, owner }: { index: number; owner: string }) {
+function answer({ index, owner }: AnswerProps) {
   return Response.json({ code: 200, total: 1, accounts: [{ index, l1_address: owner.toLowerCase(), account_type: 0 }] })
 }
 

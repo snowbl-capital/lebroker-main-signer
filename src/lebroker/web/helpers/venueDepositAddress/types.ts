@@ -1,4 +1,6 @@
 import type { VenueId } from "../../../core/model"
+import type { PrivateKeyAccount } from "viem/accounts"
+import type { BybitDepositState } from "../../hooks/bybitKey/useBybitKeyQuery/enums"
 import type { SignedBybitDeposit } from "../../hooks/bybitKey/useBybitKeyQuery/types"
 
 /** `address`: the beneficiary's L1 address. Signing flows omit `chainId` and keep their pinned Arbitrum route. */
@@ -10,4 +12,12 @@ type BybitDepositAddressProps = { chainId: number; main: string }
 /** Main's signature of its Bybit deposit address, as the executor kept it, and Main's address. */
 type SignedByMainProps = { signed: SignedBybitDeposit; main: string }
 
-export type { BybitDepositAddressProps, SignedByMainProps, VenueDepositAddressProps }
+type BybitBodyProps = {
+  main: PrivateKeyAccount
+  signer?: PrivateKeyAccount
+  state?: BybitDepositState
+}
+
+type AnsweringProps = { body: unknown }
+
+export type { BybitDepositAddressProps, SignedByMainProps, VenueDepositAddressProps, BybitBodyProps, AnsweringProps }

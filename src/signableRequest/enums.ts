@@ -7,8 +7,8 @@ enum SignableRefusal {
   OTHER_MAIN = "This request names another wallet than your Main.",
   OTHER_ACCOUNT = "This request is for another account than the one it names.",
   NOT_YOUR_ACCOUNT = "This request sends funds to an address that isn't one of your accounts.",
-  /** Where the signing side reads Main's address book: the Main signer, never the browser. */
-  NOT_IN_ADDRESS_BOOK = "This request sends funds to an account your address book doesn't approve: approve it in Settings, Address book, or sign it in your wallet.",
+  NOT_IN_ADDRESS_BOOK = "This request sends funds to an account your address book doesn't approve: approve it in Settings, Address book, then try again.",
+  ADDRESS_BOOK_UNREAD = "Your address book couldn't be read and checked just now: nothing was signed.",
   NOT_LEBROKER_AGENT = "This request approves an agent that isn't leneutre's.",
   NOT_LEBROKER_KEY = "This request registers a key at an index leneutre doesn't use.",
   WITHDRAW_PERMISSION = "This request gives an agent more than trading: leneutre's agent never withdraws.",

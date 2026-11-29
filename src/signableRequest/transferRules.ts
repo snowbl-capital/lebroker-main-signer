@@ -93,22 +93,22 @@ function hyperliquidChain({ typedData, walletChainId }: TypedRuleProps): number 
  * Hyperliquid's `sendAsset` of USDC from Main to one of the user's own sub-accounts, or one shared with them, between
  * the balances where each account's mode keeps its collateral: spot, or the main dex's perps.
  */
-function hyperliquidTransfer(props: TypedRuleProps): SignSummary {
-  const chainId = hyperliquidChain(props)
-  expectTypes({ typedData: props.typedData, types: HYPERLIQUID_SEND_ASSET_TYPES, primaryType: "HyperliquidTransaction:SendAsset" })
+function hyperliquidTransfer({ typedData, ...props }: TypedRuleProps): SignSummary {
+  const chainId = hyperliquidChain({ ...props, typedData })
+  expectTypes({ typedData, types: HYPERLIQUID_SEND_ASSET_TYPES, primaryType: "HyperliquidTransaction:SendAsset" })
   if (
-    !HYPERLIQUID_SEND_DEXES.includes(text({ value: props.typedData.message.sourceDex })) ||
-    !HYPERLIQUID_SEND_DEXES.includes(text({ value: props.typedData.message.destinationDex })) ||
-    props.typedData.message.token !== HYPERLIQUID_USDC ||
-    props.typedData.message.fromSubAccount !== ""
+    !HYPERLIQUID_SEND_DEXES.includes(text({ value: typedData.message.sourceDex })) ||
+    !HYPERLIQUID_SEND_DEXES.includes(text({ value: typedData.message.destinationDex })) ||
+    typedData.message.token !== HYPERLIQUID_USDC ||
+    typedData.message.fromSubAccount !== ""
   ) {
     refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
   }
-  const to = recipientSubAccount({ address: props.typedData.message.destination, accounts: props.accounts })
+  const to = recipientSubAccount({ ...props, address: typedData.message.destination })
   return {
     action: SignSummaryText.TRANSFER,
     lines: [
-      { label: SignSummaryLabel.AMOUNT, value: amount({ value: props.typedData.message.amount, symbol: USDC }) },
+      { label: SignSummaryLabel.AMOUNT, value: amount({ value: typedData.message.amount, symbol: USDC }) },
       { label: SignSummaryLabel.TO, value: toAccount({ account: to }) },
       { label: SignSummaryLabel.CHAIN, value: String(chainId) },
     ],
@@ -117,7 +117,7 @@ function hyperliquidTransfer(props: TypedRuleProps): SignSummary {
 }
 
 /** Aster's Spot transfer of USDT, signed by Main's wallet, to one of the user's own sub-accounts or one shared with them. */
-function asterTransfer({ typedData, user, accounts }: TypedRuleProps): SignSummary {
+function asterTransfer({ typedData, user, accounts, approvedRecipients }: TypedRuleProps): SignSummary {
   const chainId = ASTER_SIGN_CHAIN_IDS[Network.MAINNET]
   expectDomain({ typedData, domain: { ...ASTER_SIGN_DOMAIN, chainId } })
   expectTypes({ typedData, types: ASTER_MESSAGE_TYPES, primaryType: "Message" })
@@ -128,7 +128,7 @@ function asterTransfer({ typedData, user, accounts }: TypedRuleProps): SignSumma
   if (fields.asset !== ASTER_MARGIN_ASSET) {
     refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
   }
-  const to = recipientSubAccount({ address: fields.toAddress, accounts })
+  const to = recipientSubAccount({ address: fields.toAddress, accounts, approvedRecipients })
   return {
     action: SignSummaryText.TRANSFER,
     lines: [
@@ -140,15 +140,15 @@ function asterTransfer({ typedData, user, accounts }: TypedRuleProps): SignSumma
 }
 
 /** Hyperliquid's `withdraw3`, to Main's own address only. */
-function hyperliquidWithdrawal(props: TypedRuleProps): SignSummary {
-  const chainId = hyperliquidChain(props)
-  expectTypes({ typedData: props.typedData, types: HYPERLIQUID_WITHDRAW_TYPES, primaryType: "HyperliquidTransaction:Withdraw" })
-  if (!isAddress({ address: props.typedData.message.destination, other: props.user.address })) {
+function hyperliquidWithdrawal({ typedData, ...props }: TypedRuleProps): SignSummary {
+  const chainId = hyperliquidChain({ ...props, typedData })
+  expectTypes({ typedData, types: HYPERLIQUID_WITHDRAW_TYPES, primaryType: "HyperliquidTransaction:Withdraw" })
+  if (!isAddress({ address: typedData.message.destination, other: props.user.address })) {
     refuse({ refusal: SignableRefusal.NOT_YOUR_ACCOUNT })
   }
   return {
     action: SignSummaryText.WITHDRAW_TO_MAIN,
-    lines: [{ label: SignSummaryLabel.AMOUNT, value: amount({ value: props.typedData.message.amount, symbol: USDC }) }],
+    lines: [{ label: SignSummaryLabel.AMOUNT, value: amount({ value: typedData.message.amount, symbol: USDC }) }],
     chainId,
   }
 }
@@ -160,23 +160,23 @@ function hyperliquidWithdrawal(props: TypedRuleProps): SignSummary {
  * Main signed, its signature recovered in the browser. An address the request names alone is never taken: Lighter's
  * intent address credits whichever L1 address it was made for.
  */
-function hyperliquidDepositWithdrawal(props: DepositWithdrawalRuleProps): SignSummary {
-  const chainId = hyperliquidChain(props)
-  expectTypes({ typedData: props.typedData, types: HYPERLIQUID_WITHDRAW_TYPES, primaryType: "HyperliquidTransaction:Withdraw" })
+function hyperliquidDepositWithdrawal({ typedData, ...props }: DepositWithdrawalRuleProps): SignSummary {
+  const chainId = hyperliquidChain({ ...props, typedData })
+  expectTypes({ typedData, types: HYPERLIQUID_WITHDRAW_TYPES, primaryType: "HyperliquidTransaction:Withdraw" })
   const leastUsd = WITHDRAWAL_DEPOSIT_MIN_USD[props.depositVenue]
   const action = DEPOSIT_WITHDRAWAL_ACTIONS[props.depositVenue]
   if (leastUsd === undefined || action === undefined) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_VENUE })
   }
-  const paid = amount({ value: props.typedData.message.amount, symbol: USDC })
-  if (Number(props.typedData.message.amount) < leastUsd) {
+  const paid = amount({ value: typedData.message.amount, symbol: USDC })
+  if (Number(typedData.message.amount) < leastUsd) {
     refuse({ refusal: SignableRefusal.DEPOSIT_TOO_SMALL })
   }
   const read = props.depositAddress
   if (read === undefined || read.venue !== props.depositVenue) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_UNREAD })
   }
-  if (!isAddress({ address: props.typedData.message.destination, other: read.address })) {
+  if (!isAddress({ address: typedData.message.destination, other: read.address })) {
     refuse({ refusal: SignableRefusal.NOT_DEPOSIT_ADDRESS })
   }
   return {
@@ -197,15 +197,15 @@ function hyperliquidDepositWithdrawal(props: DepositWithdrawalRuleProps): SignSu
  * on, and only to the address the browser took once Main's own signature of it recovered Main. The request's word for
  * the address is never taken.
  */
-function hyperliquidCctpDeposit(props: DepositWithdrawalRuleProps): SignSummary {
+function hyperliquidCctpDeposit({ depositVenue, ...props }: DepositWithdrawalRuleProps): SignSummary {
   const chainId = hyperliquidChain(props)
   expectTypes({
     typedData: props.typedData,
     types: HYPERLIQUID_SEND_TO_EVM_TYPES,
     primaryType: HYPERLIQUID_CCTP_TYPE,
   })
-  const action = CCTP_DEPOSIT_ACTIONS[props.depositVenue]
-  const leastUsd = WITHDRAWAL_DEPOSIT_MIN_USD[props.depositVenue]
+  const action = CCTP_DEPOSIT_ACTIONS[depositVenue]
+  const leastUsd = WITHDRAWAL_DEPOSIT_MIN_USD[depositVenue]
   if (action === undefined || leastUsd === undefined) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_VENUE })
   }
@@ -227,7 +227,7 @@ function hyperliquidCctpDeposit(props: DepositWithdrawalRuleProps): SignSummary 
     refuse({ refusal: SignableRefusal.DEPOSIT_TOO_SMALL })
   }
   const read = props.depositAddress
-  if (read === undefined || read.venue !== props.depositVenue) {
+  if (read === undefined || read.venue !== depositVenue) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_UNREAD })
   }
   if (!isAddress({ address: message.destinationRecipient, other: read.address })) {
@@ -447,7 +447,7 @@ function lighterFastWithdrawal({ message, user, lighterAccounts, depositVenue, d
  * within the fee Lighter ever charges. Lighter names its accounts by index alone: each is the one the signing side
  * read from Lighter itself (`lighterAccounts`), from Main's own account to the open sub-account funds go to.
  */
-function lighterTransfer({ message, user, accounts, lighterAccounts }: MessageRuleProps): SignSummary {
+function lighterTransfer({ message, user, accounts, approvedRecipients, lighterAccounts }: MessageRuleProps): SignSummary {
   const transfer = lighterTransferRead({ message }).transfer
   const from = lighterAccounts?.get(transfer.from) ?? refuse({ refusal: SignableRefusal.LIGHTER_ACCOUNTS_UNREAD })
   if (!isAddress({ address: from, other: user.address })) {
@@ -456,6 +456,7 @@ function lighterTransfer({ message, user, accounts, lighterAccounts }: MessageRu
   const to = recipientSubAccount({
     address: lighterAccounts?.get(transfer.to) ?? refuse({ refusal: SignableRefusal.LIGHTER_ACCOUNTS_UNREAD }),
     accounts,
+    approvedRecipients,
   })
   return {
     action: SignSummaryText.TRANSFER,

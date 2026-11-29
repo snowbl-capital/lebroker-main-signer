@@ -33,21 +33,21 @@ import {
   polymarketPerpsToWallet,
 } from "./transferRules"
 import type { RuleProps, Signable, SignableRequestProps, SignSummary } from "./types"
-import { refuse, stepped, withApprovals } from "./utils"
+import { refuse, ruleAccounts, stepped } from "./utils"
 
 /** A venue's delegated access, given or renewed: lebroker's agent, proxy or key, and nothing else. */
-function setupSummary(props: RuleProps): SignSummary {
-  const payload = props.request.payload
+function setupSummary({ request, ...props }: RuleProps): SignSummary {
+  const payload = request.payload
   if (payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE) {
-    return props.request.venue === VenueId.LIGHTER
-      ? lighterRegistration({ ...props, message: payload.message })
+    return request.venue === VenueId.LIGHTER
+      ? lighterRegistration({ ...props, request, message: payload.message })
       : refuse({ refusal: SignableRefusal.UNKNOWN_VENUE })
   }
   if (payload.kind !== SignaturePayloadKind.TYPED_DATA) {
     return refuse({ refusal: SignableRefusal.OPAQUE })
   }
-  const typed = { ...props, typedData: payload.typedData }
-  switch (props.request.venue) {
+  const typed = { ...props, request, typedData: payload.typedData }
+  switch (request.venue) {
     case VenueId.HYPERLIQUID:
       return hyperliquidApproval(typed)
     case VenueId.ASTER:
@@ -74,20 +74,20 @@ function setupSummary(props: RuleProps): SignSummary {
  * Main's transfer key, which Main's first transfer there makes: Main proves its Lighter account its own, registers the
  * key, then signs the transfer's owner message, each a request of the transfer's own.
  */
-function transferSummary(props: RuleProps): SignSummary {
-  const payload = props.request.payload
+function transferSummary({ request, ...props }: RuleProps): SignSummary {
+  const payload = request.payload
   if (payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE) {
-    if (props.request.venue !== VenueId.LIGHTER) {
+    if (request.venue !== VenueId.LIGHTER) {
       return refuse({ refusal: SignableRefusal.OPAQUE })
     }
-    const message = { ...props, message: payload.message }
+    const message = { ...props, request, message: payload.message }
     return LIGHTER_REGISTRATION_MESSAGE.test(payload.message) ? lighterRegistration(message) : lighterTransfer(message)
   }
   if (payload.kind !== SignaturePayloadKind.TYPED_DATA) {
     return refuse({ refusal: SignableRefusal.OPAQUE })
   }
-  const typed = { ...props, typedData: payload.typedData }
-  switch (props.request.venue) {
+  const typed = { ...props, request, typedData: payload.typedData }
+  switch (request.venue) {
     case VenueId.HYPERLIQUID:
       return hyperliquidTransfer(typed)
     case VenueId.ASTER:
@@ -106,31 +106,31 @@ function transferSummary(props: RuleProps): SignSummary {
  * A withdrawal of Main's, to Main's own wallet only; or straight into a venue's deposit address for Main, where the
  * request names that venue: Hyperliquid's `withdraw3` or CCTP send, or Lighter's fast withdrawal, its owner message.
  */
-function withdrawalSummary(props: RuleProps): SignSummary {
-  const payload = props.request.payload
+function withdrawalSummary({ request, ...props }: RuleProps): SignSummary {
+  const payload = request.payload
   if (payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE) {
-    return props.request.venue === VenueId.LIGHTER && payload.depositVenue !== undefined
-      ? lighterFastWithdrawal({ ...props, message: payload.message, depositVenue: payload.depositVenue })
+    return request.venue === VenueId.LIGHTER && payload.depositVenue !== undefined
+      ? lighterFastWithdrawal({ ...props, request, message: payload.message, depositVenue: payload.depositVenue })
       : refuse({ refusal: SignableRefusal.OPAQUE })
   }
   if (payload.kind !== SignaturePayloadKind.TYPED_DATA) {
     return refuse({ refusal: SignableRefusal.OPAQUE })
   }
-  const typed = { ...props, typedData: payload.typedData }
+  const typed = { ...props, request, typedData: payload.typedData }
   if (payload.depositVenue !== undefined) {
     const into = { ...typed, depositVenue: payload.depositVenue }
-    if (props.request.venue === VenueId.POLYMARKET_PERPS) {
+    if (request.venue === VenueId.POLYMARKET_PERPS) {
       // Main's Perps margin withdrawn to its Deposit Wallet first, then the wallet's batch through the bridge.
       return payload.typedData.primaryType === POLYMARKET_PERPS_WITHDRAW_TYPE
         ? polymarketPerpsToWallet(into)
         : polymarketBridgeDeposit(into)
     }
-    if (props.request.venue !== VenueId.HYPERLIQUID) {
+    if (request.venue !== VenueId.HYPERLIQUID) {
       return refuse({ refusal: SignableRefusal.DEPOSIT_VENUE })
     }
     return payload.typedData.primaryType === HYPERLIQUID_CCTP_TYPE ? hyperliquidCctpDeposit(into) : hyperliquidDepositWithdrawal(into)
   }
-  switch (props.request.venue) {
+  switch (request.venue) {
     case VenueId.HYPERLIQUID:
       return hyperliquidWithdrawal(typed)
     case VenueId.ASTER:
@@ -154,46 +154,47 @@ function accountModeSummary(props: RuleProps): SignSummary {
 }
 
 /** A LaMarge move out of one of Main's venues. */
-function laMargeSummary(props: RuleProps): SignSummary {
-  const payload = props.request.payload
+function laMargeSummary({ request, ...props }: RuleProps): SignSummary {
+  const payload = request.payload
   if (payload.kind === SignaturePayloadKind.TRANSACTION) {
     return refuse({ refusal: SignableRefusal.OPAQUE })
   }
   // A move's Relay bridge out of Main's HyperCore account: held to the checks the signer holds a sub-account's to.
   if (payload.kind === SignaturePayloadKind.TYPED_DATA && payload.bridge !== undefined) {
-    return relayTypedRule({ ...props, typedData: payload.typedData, bridge: payload.bridge })
+    return relayTypedRule({ ...props, request, typedData: payload.typedData, bridge: payload.bridge })
   }
   return payload.kind === SignaturePayloadKind.TYPED_DATA
     ? laMargeTyped({
         ...props,
+        request,
         typedData: payload.typedData,
         take: payload.take ?? null,
         lamarge: payload.lamarge ?? null,
         send: payload.send ?? null,
       })
-    : laMargeMessage({ ...props, message: payload.message, take: payload.take ?? null, lamarge: payload.lamarge ?? null })
+    : laMargeMessage({ ...props, request, message: payload.message, take: payload.take ?? null, lamarge: payload.lamarge ?? null })
 }
 
-function summaryOf(props: RuleProps): SignSummary {
-  if (!props.accounts.some(account => account.id === props.request.accountId && account.kind === AccountKind.MAIN)) {
+function summaryOf({ request, ...props }: RuleProps): SignSummary {
+  if (!props.accounts.some(account => account.id === request.accountId && account.kind === AccountKind.MAIN)) {
     refuse({ refusal: SignableRefusal.OTHER_ACCOUNT })
   }
-  if (props.request.payload.kind === SignaturePayloadKind.TRANSACTION) {
-    if (props.request.kind !== SignatureRequestKind.LAMARGE_MOVE) {
+  if (request.payload.kind === SignaturePayloadKind.TRANSACTION) {
+    if (request.kind !== SignatureRequestKind.LAMARGE_MOVE) {
       return refuse({ refusal: SignableRefusal.OPAQUE })
     }
     // A move's Relay bridge from Main's wallet: its `approve` or its deposit, exactly as Relay's order asks.
-    if (props.request.payload.bridge !== undefined) {
-      return relayCallRule({ ...props, transaction: props.request.payload.transaction, bridge: props.request.payload.bridge })
+    if (request.payload.bridge !== undefined) {
+      return relayCallRule({ ...props, request, transaction: request.payload.transaction, bridge: request.payload.bridge })
     }
-    const terms = inspectDirectTransaction(props.request.payload.transaction, props.user.address, props.now)
+    const terms = inspectDirectTransaction(request.payload.transaction, props.user.address, props.now)
     // GMX withdrawals have no application nonce; browser prompts need a server-wide claim before exposing them.
     if (terms.step === "withdrawal") {
       return refuse({ refusal: SignableRefusal.OPAQUE })
     }
     return {
       action: `LaMarge ${terms.step}`,
-      chainId: props.request.payload.transaction.chainId,
+      chainId: request.payload.transaction.chainId,
       lines: [
         { label: "Venue", value: terms.venue },
         { label: "Token", value: terms.token },
@@ -204,18 +205,18 @@ function summaryOf(props: RuleProps): SignSummary {
       ],
     }
   }
-  switch (props.request.kind) {
+  switch (request.kind) {
     case SignatureRequestKind.VENUE_SETUP:
     case SignatureRequestKind.VENUE_RENEWAL:
-      return setupSummary(props)
+      return setupSummary({ ...props, request })
     case SignatureRequestKind.TRANSFER:
-      return transferSummary(props)
+      return transferSummary({ ...props, request })
     case SignatureRequestKind.WITHDRAWAL:
-      return withdrawalSummary(props)
+      return withdrawalSummary({ ...props, request })
     case SignatureRequestKind.LAMARGE_MOVE:
-      return laMargeSummary(props)
+      return laMargeSummary({ ...props, request })
     case SignatureRequestKind.ACCOUNT_MODE:
-      return accountModeSummary(props)
+      return accountModeSummary({ ...props, request })
     default:
       return refuse({ refusal: SignableRefusal.UNKNOWN_KIND })
   }
@@ -223,21 +224,21 @@ function summaryOf(props: RuleProps): SignSummary {
 
 /**
  * Whether Main's wallet may sign a request, read from the request alone: a strict allowlist of what lebroker asks
- * for each kind, its exact domain and types, its destinations among the user's own accounts, the sub-accounts shared
- * with them, or Main itself, and the one chain it may be signed on, the wallet's own or one of `SIGNATURE_CHAIN_IDS`. A
+ * for each kind, its exact domain and types, its destinations among the user's own accounts and the sub-accounts shared
+ * with them that Main's signed address book approves, or Main itself, and the one chain it may be signed on, the wallet's own or one of `SIGNATURE_CHAIN_IDS`. A
  * request the service built otherwise, as a compromised host would, is refused before the wallet opens, and the summary
  * says what is signed in place of the service's words.
  */
-function signableRequest(props: SignableRequestProps): Signable {
+function signableRequest({ request, ...props }: SignableRequestProps): Signable {
   try {
-    const askedAt = Date.parse(props.request.createdAt)
+    const askedAt = Date.parse(request.createdAt)
     // Every lifetime lebroker asks for is bounded from when it asked: a request that doesn't say when can't be bounded.
     if (!Number.isFinite(askedAt)) {
       refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
     }
     const summary = stepped({
-      summary: summaryOf({ ...props, accounts: withApprovals(props), askedAt, now: props.now ?? Date.now() }),
-      step: props.request.payload.step,
+      summary: summaryOf({ ...props, request, accounts: ruleAccounts(props), askedAt, now: props.now ?? Date.now() }),
+      step: request.payload.step,
     })
     // Signed on the chain the wallet shows, or on one the wallet can be switched to: never another.
     if (summary.chainId !== null && summary.chainId !== props.walletChainId && !SIGNATURE_CHAIN_IDS.has(summary.chainId)) {

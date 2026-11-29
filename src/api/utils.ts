@@ -48,10 +48,14 @@ function agentNamesOf({ script }: AgentNamesOfProps): AgentNames {
   } catch {
     throw new ApiError({ message: ApiErrorText.NOT_DEPLOYMENT, status: null })
   }
-  const deployed = deploymentSettings.parse(parsed)
+  // A setting of another type than lebroker writes is no deployment's: never read as unset.
+  const deployed = deploymentSettings.safeParse(parsed)
+  if (!deployed.success) {
+    throw new ApiError({ message: ApiErrorText.NOT_DEPLOYMENT, status: null })
+  }
   return {
-    hyperliquidAgentName: deployed.hyperliquidAgentName.trim() || hyperliquidAgentName({ environment: DeploymentEnvironment.LOCAL }),
-    asterAgentName: deployed.asterAgentName.trim() || asterAgentName({ environment: DeploymentEnvironment.LOCAL }),
+    hyperliquidAgentName: deployed.data.hyperliquidAgentName?.trim() || hyperliquidAgentName({ environment: DeploymentEnvironment.LOCAL }),
+    asterAgentName: deployed.data.asterAgentName?.trim() || asterAgentName({ environment: DeploymentEnvironment.LOCAL }),
   }
 }
 

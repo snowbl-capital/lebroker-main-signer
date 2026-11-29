@@ -58,6 +58,7 @@ type CctpSendRequestProps = {
 type CreateProxyTypedDataProps = { proxy: Address; expiry: number; salt: number; ts: number }
 
 export type {
+  SignatureChainProps,
   AgentApprovalRequestProps,
   ApproveAgentRequestProps,
   CctpSendRequestProps,

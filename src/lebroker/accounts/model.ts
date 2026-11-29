@@ -16,6 +16,7 @@ export {
 export { grantPolicies } from "./grants/schema"
 export { isLighterKeyIndex } from "./lighterKeyIndex/lighterKeyIndex"
 export { laMargeTake, signaturePayload, typedDataPayload } from "./signatureRequests/schema"
+export { EIP712_DOMAIN } from "./typedDataFromWire/constants"
 export { typedDataFromWire } from "./typedDataFromWire/typedDataFromWire"
 export type {
   GmxSubaccountApprovalFacts,

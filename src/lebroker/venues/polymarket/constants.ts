@@ -1,4 +1,4 @@
-import { ChainId } from "../../core/model"
+import { ChainId, DAY_MS } from "../../core/model"
 
 /**
  * The token an internal transfer names: Perps' collateral, pUSD on Polygon, by its address. Polymarket answered "invalid
@@ -56,7 +56,7 @@ const CREATE_PROXY_TYPES = {
 } as const
 
 /** A proxy lasts a week, Polymarket's own default, and is replaced a day before it expires. */
-const PROXY_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const PROXY_TTL_MS = 7 * DAY_MS
 
 /**
  * Polymarket's bridge: the address that pays a recipient on another chain what a Deposit Wallet sends it, and the quote

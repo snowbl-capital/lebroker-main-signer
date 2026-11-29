@@ -18,11 +18,11 @@ import {
   transferMessage,
   WALLET_FEE_ON_DELIVERY,
 } from "@lamarge/sdk/protocol"
-import { encodeFunctionData, erc20Abi, getAddress, parseAbi, type Address, type Hex } from "viem"
+import { encodeFunctionData, erc20Abi, getAddress, parseAbi, type Address } from "viem"
+import { SignatureRequestKind } from "../lebroker/accounts/model"
 import {
   LIGHTER_KEY_INDEX,
   SignaturePayloadKind,
-  SignatureRequestKind,
   SignatureRequestReason,
   type LaMargeRequestContext,
   type LaMargeSend,
@@ -49,19 +49,19 @@ import {
   HYPERLIQUID_USDC,
   polymarketDeleteProxyOp,
   polymarketOpTypedData,
-  polymarketDepositWalletBatchTypedData,
   POLYMARKET_PERPS_WITHDRAW_DOMAIN,
   POLYMARKET_PERPS_WITHDRAW_TYPES,
   polymarketDepositWalletOf,
 } from "../lebroker/venues/model"
 import {
   asterAgentApprovalRequest,
-  hyperliquidApproveAgentRequest,
+  hyperliquidApproveAgentRequest as approveAgentRequest,
+  hyperliquidCctpSendRequest as cctpSendRequest,
   hyperliquidSendAssetRequest,
-  hyperliquidCctpSendRequest,
   hyperliquidWithdrawRequest,
-  polymarketCreateProxyTypedData,
+  polymarketCreateProxyTypedData as createProxyTypedData,
 } from "./testing/builders/builders"
+import { depositWalletBatchTypedData } from "../lebroker/venues/polymarket/depositWallet"
 import { SignableRefusal, SignStarter, SignSummaryLabel, SignSummaryText } from "./enums"
 import { signableRequest } from "./signableRequest"
 import {
@@ -82,6 +82,41 @@ import {
   requestOf,
 } from "./testing/fixtures"
 import type { TransferToProps } from "./testing/types"
+import type {
+  SignableRequestProps,
+  HyperliquidApprovalProps,
+  AsterApprovalProps,
+  GmxApprovalProps,
+  GmxPermitProps,
+  AsterMessageProps,
+  AsterTransferProps,
+  AsterTakeProps,
+  TakeMessageAtProps,
+  AsterTakeRequestProps,
+  LighterTransferTextProps,
+  LighterTakeRequestProps,
+  SendAssetProps,
+  LighterProofProps,
+  LockPaymentProps,
+  PermitProps,
+  SignInProps,
+  MainLighterTransferTextProps,
+  FastTextProps,
+  FastProps,
+  TransferDataProps,
+  BatchProps,
+  PerpsToWalletProps,
+  IntoLighterProps,
+  IntoBybitProps,
+  OnArbitrumToProps,
+  PolymarketSendProps,
+  HyperliquidSendProps,
+  AsterSendProps,
+  LockPayment,
+  PayTakeProps,
+  LighterTakeAnswerProps,
+  MainLighterTransferProps,
+} from "./types"
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -94,17 +129,13 @@ const DEVELOPMENT_ESCROW = "0x948E65c40442d935d4ee990BDbD01BdD825c4873"
 /** LaMarge dev's own escrow on Arbitrum, which LaMarge's SDK pins under GMX's name. */
 const ARBITRUM_ESCROW = "0x66e4c25d7e92c3e2765b021a748e740f775ac112"
 
-function refusalOf(props: ReturnType<typeof requestOf>): string | null {
-  const read = signableRequest(props)
+function refusalOf({ request, ...props }: SignableRequestProps): string | null {
+  const read = signableRequest({ ...props, request })
   return read.ok ? null : read.refusal
 }
 
-function hyperliquidApproval({
-  signatureChainId = 42161,
-  validDays = 180,
-  name = HYPERLIQUID_AGENT_NAME,
-}: { signatureChainId?: number; validDays?: number; name?: string } = {}) {
-  return hyperliquidApproveAgentRequest({
+function hyperliquidApproval({ signatureChainId = 42161, validDays = 180, name = HYPERLIQUID_AGENT_NAME }: HyperliquidApprovalProps = {}) {
+  return approveAgentRequest({
     agentAddress: AGENT,
     name,
     validUntil: ASKED_AT + validDays * DAY_MS,
@@ -114,10 +145,7 @@ function hyperliquidApproval({
   }).typedData
 }
 
-function asterApproval({
-  kind = AsterAgentKind.TRADING,
-  agentName = ASTER_AGENT_NAME,
-}: { kind?: AsterAgentKind; agentName?: string } = {}) {
+function asterApproval({ kind = AsterAgentKind.TRADING, agentName = ASTER_AGENT_NAME }: AsterApprovalProps = {}) {
   return asterAgentApprovalRequest({
     kind,
     user: MAIN,
@@ -133,7 +161,7 @@ function asterApproval({
  * Main's approval of lebroker's GMX key as the executor builds it (`gmxApprovalTypedData`, as its tests pin it): orders
  * only, `days` long, `orders` at most, and the terms it states beside it.
  */
-function gmxApproval({ days = 90, orders = 18_000, subaccount = AGENT }: { days?: number; orders?: number; subaccount?: string } = {}) {
+function gmxApproval({ days = 90, orders = 18_000, subaccount = AGENT }: GmxApprovalProps = {}) {
   const expiresAt = ASKED_AT + days * DAY_MS
   const seconds = String(Math.floor(expiresAt / 1000))
   return {
@@ -158,7 +186,7 @@ function gmxApproval({ days = 90, orders = 18_000, subaccount = AGENT }: { days?
 }
 
 /** Main's USDC permit for GMX's Router as the executor builds it, lasting `days` from the request. */
-function gmxPermit({ days = 90 }: { days?: number } = {}) {
+function gmxPermit({ days = 90 }: GmxPermitProps = {}) {
   return {
     typedData: {
       domain: GMX_PERMIT_DOMAIN,
@@ -176,11 +204,11 @@ function gmxPermit({ days = 90 }: { days?: number } = {}) {
   }
 }
 
-function asterMessage({ msg, chainId }: { msg: string; chainId: number }) {
+function asterMessage({ msg, chainId }: AsterMessageProps) {
   return { domain: { ...ASTER_SIGN_DOMAIN, chainId }, types: ASTER_MESSAGE_TYPES, primaryType: "Message", message: { msg } }
 }
 
-function asterTransfer({ to, user = MAIN }: { to: string; user?: string }) {
+function asterTransfer({ to, user = MAIN }: AsterTransferProps) {
   const msg = new URLSearchParams([
     ["asset", "USDT"],
     ["amount", "12.5"],
@@ -202,7 +230,7 @@ const TAKE_MESSAGE = `asset=USDT&amount=62.13&toAddress=${TAKE_MAKER}&clientTran
 const TAKE_ASKED_AT = Date.UTC(2026, 9, 19, 20, 27, 30)
 
 /** The take as LaMarge's API answered it: one fill from Main's Aster to its Hyperliquid, 62.13 USDT to the maker. */
-function asterTake({ fill = {} }: { fill?: Partial<LaMargeTake["fills"][number]> } = {}): LaMargeTake {
+function asterTake({ fill = {} }: AsterTakeProps = {}): LaMargeTake {
   return {
     input: { from: "aster", to: "hyperliquid", amount_in: "62130000000000000000", min_out: "62000000" },
     fills: [
@@ -232,7 +260,7 @@ function asterTake({ fill = {} }: { fill?: Partial<LaMargeTake["fills"][number]>
 }
 
 /** The take's transfer as dev sent it, its nonce `ms` after dev asked for it. */
-function takeMessageAt({ ms }: { ms: number }): string {
+function takeMessageAt({ ms }: TakeMessageAtProps): string {
   return TAKE_MESSAGE.replace(/nonce=\d+/, `nonce=${(TAKE_ASKED_AT + ms) * 1000}`)
 }
 
@@ -242,7 +270,9 @@ function asterTakeRequest({
   take = asterTake(),
   kind = SignatureRequestKind.LAMARGE_MOVE,
   reason = SignatureRequestReason.MOVE,
-}: { msg?: string; take?: LaMargeTake | null; kind?: SignatureRequestKind; reason?: SignatureRequestReason } = {}) {
+  depositVenue = null,
+  depositAddress,
+}: AsterTakeRequestProps = {}) {
   return requestOf({
     kind,
     venue: kind === SignatureRequestKind.TRANSFER ? VenueId.ASTER : null,
@@ -251,6 +281,8 @@ function asterTakeRequest({
     reason,
     askedAt: TAKE_ASKED_AT,
     main: TAKE_MAIN,
+    depositVenue,
+    ...(depositAddress === undefined ? {} : { depositAddress }),
   })
 }
 
@@ -272,16 +304,7 @@ function lighterTransferText({
   fromRoute = COLLATERAL_ROUTE,
   chainId,
   fill = LIGHTER_FILL_ID,
-}: {
-  to?: number
-  amount?: bigint
-  fee?: bigint
-  apiKey?: number
-  asset?: number
-  fromRoute?: number
-  chainId?: number
-  fill?: string
-} = {}): string {
+}: LighterTransferTextProps = {}): string {
   const transfer = {
     from: 42,
     apiKey,
@@ -302,7 +325,7 @@ function lighterTransferText({
 function lighterTake({
   fill = {},
   lighter = { from_account_index: 42, to_account_index: 731_033 },
-}: { fill?: Partial<LaMargeTake["fills"][number]>; lighter?: LaMargeTake["lighter"] | null } = {}): LaMargeTake {
+}: LighterTakeAnswerProps = {}): LaMargeTake {
   return {
     input: { from: "lighter", to: "hyperliquid", amount_in: "2001300", min_out: "2000000" },
     fills: [
@@ -339,13 +362,9 @@ function lighterTakeRequest({
   kind = SignatureRequestKind.LAMARGE_MOVE,
   reason = SignatureRequestReason.MOVE,
   lamarge,
-}: {
-  message?: string
-  take?: LaMargeTake | null
-  kind?: SignatureRequestKind
-  reason?: SignatureRequestReason
-  lamarge?: LaMargeRequestContext
-} = {}) {
+  depositVenue = null,
+  depositAddress,
+}: LighterTakeRequestProps = {}) {
   return requestOf({
     kind,
     venue: kind === SignatureRequestKind.LAMARGE_MOVE ? null : VenueId.LIGHTER,
@@ -354,6 +373,8 @@ function lighterTakeRequest({
     ...(lamarge === undefined ? {} : { lamarge }),
     reason,
     main: LIGHTER_MAIN,
+    depositVenue,
+    ...(depositAddress === undefined ? {} : { depositAddress }),
   })
 }
 
@@ -362,12 +383,7 @@ function sendAsset({
   signatureChainId = 42161,
   sourceDex = HYPERLIQUID_SEND_DEX,
   destinationDex = HYPERLIQUID_SEND_DEX,
-}: {
-  destination: Address
-  signatureChainId?: number
-  sourceDex?: string
-  destinationDex?: string
-}) {
+}: SendAssetProps) {
   return hyperliquidSendAssetRequest({
     destination,
     sourceDex,
@@ -380,7 +396,7 @@ function sendAsset({
   }).typedData
 }
 
-function lighterProof({ owner = USER_ID, account = MAIN_ACCOUNT_ID }: { owner?: string; account?: string } = {}) {
+function lighterProof({ owner = USER_ID, account = MAIN_ACCOUNT_ID }: LighterProofProps = {}) {
   return {
     domain: SUB_ACCOUNT_PROOF_DOMAIN,
     types: MAIN_LIGHTER_ACCOUNT_PROOF_TYPES,
@@ -402,15 +418,7 @@ function lockPayment({
   receiveRecipient = MAIN,
   amount = "60000000",
   amountOut = "60000000000000000000",
-}: {
-  to?: string
-  receiveChainId?: string
-  receiveToken?: string | undefined
-  receiveEscrow?: string
-  receiveRecipient?: string
-  amount?: string
-  amountOut?: string
-} = {}) {
+}: LockPaymentProps = {}): LockPayment {
   return {
     payer: MAIN,
     swapId: `0x${"03".repeat(32)}`,
@@ -441,13 +449,7 @@ function payTake({
   receiveChainId = String(CHAINS[into]?.id),
   receiveEscrow = ESCROW,
   payments = [lockPayment({ to: into, receiveChainId, receiveEscrow, amountOut: String(60n * 10n ** BigInt(decimalsOf(into))) })],
-}: {
-  escrow?: string
-  into?: string
-  receiveChainId?: string
-  receiveEscrow?: string
-  payments?: ReturnType<typeof lockPayment>[]
-} = {}) {
+}: PayTakeProps = {}) {
   return {
     domain: { name: "LaMarge", version: "1", chainId: CHAINS.hyperliquid?.id, verifyingContract: escrow },
     types: schemas.PayTake,
@@ -456,7 +458,7 @@ function payTake({
   }
 }
 
-function permit({ spender = ESCROW }: { spender?: string } = {}) {
+function permit({ spender = ESCROW }: PermitProps = {}) {
   const chain = CHAINS.hyperliquid
   return {
     domain: { name: chain?.permit, version: chain?.version, chainId: chain?.id, verifyingContract: chain?.token },
@@ -474,7 +476,7 @@ function permit({ spender = ESCROW }: { spender?: string } = {}) {
   }
 }
 
-function signIn({ host }: { host: string }): string {
+function signIn({ host }: SignInProps): string {
   const issued = new Date(ASKED_AT).toISOString()
   const expires = new Date(ASKED_AT + 5 * 60 * 1000).toISOString()
   return [
@@ -560,9 +562,9 @@ describe("a venue's setup", () => {
   })
 
   test("signs Polymarket's proxy for a week, not a month", () => {
-    const week = polymarketCreateProxyTypedData({ proxy: AGENT, expiry: ASKED_AT + 7 * DAY_MS, salt: 1, ts: ASKED_AT })
+    const week = createProxyTypedData({ proxy: AGENT, expiry: ASKED_AT + 7 * DAY_MS, salt: 1, ts: ASKED_AT })
     expect(signableRequest(requestOf({ venue: VenueId.POLYMARKET_PERPS, typedData: week })).ok).toBe(true)
-    const month = polymarketCreateProxyTypedData({ proxy: AGENT, expiry: ASKED_AT + 30 * DAY_MS, salt: 1, ts: ASKED_AT })
+    const month = createProxyTypedData({ proxy: AGENT, expiry: ASKED_AT + 30 * DAY_MS, salt: 1, ts: ASKED_AT })
     expect(refusalOf(requestOf({ venue: VenueId.POLYMARKET_PERPS, typedData: month }))).toBe(SignableRefusal.TOO_LONG)
   })
 
@@ -737,7 +739,7 @@ describe("a transfer from Main", () => {
     expect(refusalOf(requestOf({ kind: SignatureRequestKind.TRANSFER, venue: VenueId.HYPERLIQUID, message: "hello" }))).toBe(
       SignableRefusal.OPAQUE,
     )
-    const op = polymarketCreateProxyTypedData({ proxy: AGENT, expiry: ASKED_AT, salt: 1, ts: ASKED_AT })
+    const op = createProxyTypedData({ proxy: AGENT, expiry: ASKED_AT, salt: 1, ts: ASKED_AT })
     expect(refusalOf(requestOf({ kind: SignatureRequestKind.TRANSFER, venue: VenueId.POLYMARKET_PERPS, typedData: op }))).toBe(
       SignableRefusal.OPAQUE,
     )
@@ -750,7 +752,7 @@ function mainLighterTransferText({
   apiKey = 201,
   fee = 0n,
   fromRoute = COLLATERAL_ROUTE,
-}: { to?: number; apiKey?: number; fee?: bigint; fromRoute?: number } = {}): string {
+}: MainLighterTransferTextProps = {}): string {
   return transferMessage({
     from: 42,
     apiKey,
@@ -776,7 +778,7 @@ function mainLighterTransfer({
     [42, MAIN],
     [731, SUB],
   ]),
-}: { message?: string; lighterAccounts?: ReadonlyMap<number, string> | null } = {}) {
+}: MainLighterTransferProps = {}) {
   return {
     ...requestOf({ kind: SignatureRequestKind.TRANSFER, venue: VenueId.LIGHTER, message }),
     ...(lighterAccounts === null ? {} : { lighterAccounts }),
@@ -840,7 +842,7 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
   const BYBIT_DEPOSIT = "0x52c336060d171d2f27baa3d1d3b156fb4a79289c"
   const MEMO = `${BYBIT_DEPOSIT.slice(2)}${"00".repeat(12)}`
 
-  function fastText({ to = 675_395, amount = 4_000_000n, memo = MEMO }: { to?: number; amount?: bigint; memo?: string } = {}) {
+  function fastText({ to = 675_395, amount = 4_000_000n, memo = MEMO }: FastTextProps = {}) {
     return transferMessage({
       from: 42,
       apiKey: 201,
@@ -862,12 +864,7 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
     depositVenue = VenueId.BYBIT,
     depositAddress = { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT },
     from = MAIN,
-  }: {
-    message?: string
-    depositVenue?: VenueId | null
-    depositAddress?: { venue: VenueId; address: string } | null
-    from?: string
-  } = {}) {
+  }: FastProps = {}) {
     return {
       ...requestOf({
         kind: SignatureRequestKind.WITHDRAWAL,
@@ -906,7 +903,7 @@ describe("Main's Polymarket bridge withdrawal straight into its own Bybit, from 
   const PUSD: Address = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB"
   const WALLET = polymarketDepositWalletOf({ owner: MAIN })
 
-  function transferData({ to = PAY_TO, amount = 5_000_000n }: { to?: Address; amount?: bigint } = {}) {
+  function transferData({ to = PAY_TO, amount = 5_000_000n }: TransferDataProps = {}) {
     return encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] })
   }
 
@@ -916,17 +913,11 @@ describe("Main's Polymarket bridge withdrawal straight into its own Bybit, from 
     deadline = BigInt(ASKED_AT / 1000 + 240),
     depositAddress = { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT, payTo: PAY_TO },
     depositVenue = VenueId.BYBIT,
-  }: {
-    wallet?: Address
-    calls?: { target: Address; value: bigint; data: Hex }[]
-    deadline?: bigint
-    depositAddress?: { venue: VenueId; address: string; payTo?: string } | null
-    depositVenue?: VenueId | null
-  } = {}) {
+  }: BatchProps = {}) {
     return requestOf({
       kind: SignatureRequestKind.WITHDRAWAL,
       venue: VenueId.POLYMARKET_PERPS,
-      typedData: polymarketDepositWalletBatchTypedData({ wallet, nonce: 4n, deadline, calls }),
+      typedData: depositWalletBatchTypedData({ wallet, nonce: 4n, deadline, calls }),
       walletChainId: 137,
       depositVenue,
       ...(depositAddress === null ? {} : { depositAddress }),
@@ -959,7 +950,7 @@ describe("Main's Polymarket bridge withdrawal straight into its own Bybit, from 
     amount = 30_000_000n,
     ts = BigInt(ASKED_AT / 1000),
     depositVenue = VenueId.BYBIT,
-  }: { account?: Address; to?: Address; token?: Address; fee?: bigint; amount?: bigint; ts?: bigint; depositVenue?: VenueId } = {}) {
+  }: PerpsToWalletProps = {}) {
     return requestOf({
       kind: SignatureRequestKind.WITHDRAWAL,
       venue: VenueId.POLYMARKET_PERPS,
@@ -993,7 +984,7 @@ describe("Main's Polymarket bridge withdrawal straight into its own Bybit, from 
   })
 })
 
-describe("Main's address book, where the Main signer reads it", () => {
+describe("Main's address book", () => {
   function transferTo({ approvedRecipients, destination = SUB }: TransferToProps) {
     return requestOf({
       kind: SignatureRequestKind.TRANSFER,
@@ -1010,6 +1001,10 @@ describe("Main's address book, where the Main signer reads it", () => {
     const aster = { kind: SignatureRequestKind.TRANSFER, venue: VenueId.ASTER, typedData: asterTransfer({ to: SUB }) }
     expect(refusalOf(requestOf({ ...aster, approvedRecipients: [] }))).toBe(SignableRefusal.NOT_IN_ADDRESS_BOOK)
     expect(signableRequest(requestOf({ ...aster, approvedRecipients: [SUB] })).ok).toBe(true)
+  })
+
+  test("sends to no sub-account while Main's address book isn't read and checked", () => {
+    expect(refusalOf(transferTo({ approvedRecipients: null }))).toBe(SignableRefusal.ADDRESS_BOOK_UNREAD)
   })
 
   test("never sends to an address the user's accounts don't list as an open sub-account, though the address book names it", () => {
@@ -1061,18 +1056,7 @@ describe("a withdrawal", () => {
       depositAddress = READ,
       signatureChainId = 42161,
       message = {},
-    }: {
-      destination?: Address
-      amount?: number
-      venue?: VenueId
-      signatureChainId?: number
-      /** Fields written over the withdrawal's message, as a host would change them. */
-      message?: Record<string, unknown>
-      /** None, for a plain withdrawal. */
-      depositVenue?: VenueId | null
-      /** None read, null. */
-      depositAddress?: { venue: VenueId; address: string } | null
-    } = {}) {
+    }: IntoLighterProps = {}) {
       const typedData = hyperliquidWithdrawRequest({
         destination,
         amount,
@@ -1141,18 +1125,8 @@ describe("a withdrawal", () => {
       depositVenue = VenueId.BYBIT,
       depositAddress = READ,
       message = {},
-    }: {
-      destination?: Address
-      amount?: number
-      /** The CCTP domain it pays on: Arbitrum's is 3, Polygon's 7. */
-      domain?: number
-      depositVenue?: VenueId | null
-      /** None read, null. */
-      depositAddress?: { venue: VenueId; address: string } | null
-      /** Fields written over the send's message, as a host would change them. */
-      message?: Record<string, unknown>
-    } = {}) {
-      const typedData = hyperliquidCctpSendRequest({
+    }: IntoBybitProps = {}) {
+      const typedData = cctpSendRequest({
         destination,
         amount,
         domain,
@@ -1465,8 +1439,8 @@ describe("a LaMarge move", () => {
     expect(refusalOf(asterTakeRequest({ msg: TAKE_MESSAGE.replace(`user=${TAKE_MAIN}`, `user=${STRANGER}`) }))).toBe(
       SignableRefusal.OTHER_MAIN,
     )
-    expect(refusalOf(asterTakeRequest({ take: asterTake({ fill: { taker_recipient: STRANGER } }) }))).toStartWith(
-      SignableRefusal.LAMARGE_CHECK,
+    expect(refusalOf(asterTakeRequest({ take: asterTake({ fill: { taker_recipient: STRANGER } }) }))).toBe(
+      SignableRefusal.NOT_TAKE_RECIPIENT,
     )
     expect(
       refusalOf(asterTakeRequest({ take: asterTake({ fill: { pay_by: new Date(TAKE_ASKED_AT - 1000).toISOString() } }) })),
@@ -1493,6 +1467,51 @@ describe("a LaMarge move", () => {
       SignableRefusal.LAMARGE_CHECK,
     )
     expect(refusalOf(asterTakeRequest({ take: asterTake({ fill: { swap_id: walletSwap } }) }))).toStartWith(SignableRefusal.LAMARGE_CHECK)
+  })
+
+  /** A take delivering to `recipient`'s wallet on Arbitrum, GMX's chain, as a move into Bybit's deposit address asks it. */
+  function onArbitrumTo({ take, recipient }: OnArbitrumToProps): LaMargeTake {
+    const walletSwap = `${WALLET_FEE_ON_DELIVERY}${"0".repeat(20)}${"bb".repeat(16)}`
+    const wallet = { destination: TakeDestination.WALLET }
+    return {
+      ...take,
+      input: { ...take.input, to: VenueId.GMX, ...wallet, recipient },
+      fills: take.fills.map(fill => ({ ...fill, to_venue: VenueId.GMX, swap_id: walletSwap, taker_recipient: recipient, ...wallet })),
+    }
+  }
+
+  test("pays a take inside Aster delivering into Main's Bybit deposit address, the one Main signed, and says so", () => {
+    const deposit = "0x52c336060d171d2f27baa3d1d3b156fb4a79289c"
+    const signed = { venue: VenueId.BYBIT, address: deposit }
+    const intoBybit = onArbitrumTo({ take: asterTake(), recipient: deposit })
+    const read = signableRequest(asterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT, depositAddress: signed }))
+    expect(read.ok && read.summary.lines).toContainEqual({
+      label: SignSummaryLabel.DEPOSIT_ADDRESS,
+      value: shortAddress({ address: deposit }),
+    })
+    // Without the address Main signed, read by the browser itself, or to another address than it, nothing is signed.
+    expect(refusalOf(asterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT }))).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
+    const elsewhere = onArbitrumTo({ take: asterTake(), recipient: STRANGER })
+    expect(refusalOf(asterTakeRequest({ take: elsewhere, depositVenue: VenueId.BYBIT, depositAddress: signed }))).toBe(
+      SignableRefusal.NOT_TAKE_RECIPIENT,
+    )
+    // Into a venue's account at that address rather than the address itself: only Bybit's key could move it.
+    const intoVenue = asterTake({ fill: { taker_recipient: deposit } })
+    expect(refusalOf(asterTakeRequest({ take: intoVenue, depositVenue: VenueId.BYBIT, depositAddress: signed }))).toBe(
+      SignableRefusal.NOT_TAKE_RECIPIENT,
+    )
+  })
+
+  test("pays a take inside Lighter delivering into Main's Bybit deposit address, the one Main signed, and no other", () => {
+    const deposit = "0x52c336060d171d2f27baa3d1d3b156fb4a79289c"
+    const signed = { venue: VenueId.BYBIT, address: deposit }
+    const intoBybit = onArbitrumTo({ take: lighterTake(), recipient: deposit })
+    expect(signableRequest(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT, depositAddress: signed })).ok).toBe(true)
+    expect(refusalOf(lighterTakeRequest({ take: intoBybit }))).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
+    const other = { venue: VenueId.BYBIT, address: STRANGER }
+    expect(refusalOf(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT, depositAddress: other }))).toBe(
+      SignableRefusal.NOT_TAKE_RECIPIENT,
+    )
   })
 
   test("pays a take inside Lighter to the maker's account the take names, and says what it signs and who started the move", () => {
@@ -1612,13 +1631,7 @@ describe("a LaMarge send to another of the user's accounts on the same venue", (
    * A Polymarket send as LaMarge's SDK prepares it: the operation, and its typed data, whose `data` the operation's hash,
    * timed when it was asked; its terms as the executor names them, 12.5 pUSD to the user's open sub-account.
    */
-  function polymarketSend({
-    to = SUB,
-    amount = "12.5",
-    data,
-    ts = ASKED_AT,
-    send = {},
-  }: { to?: string; amount?: string; data?: string; ts?: number; send?: Partial<LaMargeSend> } = {}) {
+  function polymarketSend({ to = SUB, amount = "12.5", data, ts = ASKED_AT, send = {} }: PolymarketSendProps = {}) {
     const args = { account: MAIN, token: POLYMARKET_TOKEN, amount, to }
     const typedData = {
       domain: { name: "Polymarket", version: "1", chainId: 137 },
@@ -1637,7 +1650,7 @@ describe("a LaMarge send to another of the user's accounts on the same venue", (
   const HYPERLIQUID_SUB = "0x6666666666666666666666666666666666666666"
 
   /** A Hyperliquid send as LaMarge prepares it: `sendAsset` in HyperEVM's domain, to the recipient, 12.5 USDC. */
-  function hyperliquidSend({ to = HYPERLIQUID_SUB, recipient = HYPERLIQUID_SUB }: { to?: string; recipient?: string } = {}) {
+  function hyperliquidSend({ to = HYPERLIQUID_SUB, recipient = HYPERLIQUID_SUB }: HyperliquidSendProps = {}) {
     const typedData = {
       domain: {
         name: "HyperliquidSignTransaction",
@@ -1666,6 +1679,7 @@ describe("a LaMarge send to another of the user's accounts on the same venue", (
     return {
       ...asked,
       accounts: asked.accounts.map(account => (account.address === SUB ? { ...account, address: HYPERLIQUID_SUB } : account)),
+      approvedRecipients: [HYPERLIQUID_SUB],
     }
   }
 
@@ -1720,7 +1734,7 @@ describe("a LaMarge send to another of the user's accounts on the same venue", (
   })
 
   /** An Aster send as LaMarge prepares it: Aster's transfer between wallets, under a send's own id (`s`, 32 hex digits). */
-  function asterSend({ to = SUB, recipient = SUB, id = `s${"0a".repeat(16)}` }: { to?: string; recipient?: string; id?: string } = {}) {
+  function asterSend({ to = SUB, recipient = SUB, id = `s${"0a".repeat(16)}` }: AsterSendProps = {}) {
     const msg = new URLSearchParams([
       ["asset", "USDT"],
       ["amount", "12.5"],

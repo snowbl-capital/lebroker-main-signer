@@ -28,7 +28,7 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   { mirror: "src/lebroker/core/helpers/isRecord/isRecord.ts", source: "packages/core/src/helpers/isRecord/isRecord.ts", whole: true },
   ...["shortAddress/shortAddress", "shortAddress/constants", "shortAddress/types"].map(name => ({
     mirror: `src/lebroker/core/helpers/${name}.ts`,
-    source: `apps/web/src/rules/core/helpers/${name}.ts`,
+    source: `apps/web/src/domain/core/helpers/${name}.ts`,
     whole: true,
   })),
   ...["typedValueWithIntegers", "constants", "types"].map(name => ({
@@ -38,16 +38,16 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   })),
   ...["chainInfo", "types"].map(name => ({
     mirror: `src/lebroker/core/helpers/chainInfo/${name}.ts`,
-    source: `apps/web/src/rules/core/helpers/chainInfo/${name}.ts`,
+    source: `apps/web/src/domain/core/helpers/chainInfo/${name}.ts`,
     whole: true,
   })),
   ...["constants", "types"].map(name => ({
     mirror: `src/lebroker/core/chains/${name}.ts`,
-    source: `apps/web/src/rules/core/chains/${name}.ts`,
+    source: `apps/web/src/domain/core/chains/${name}.ts`,
     whole: false,
   })),
   { mirror: "src/lebroker/core/chains/enums.ts", source: "packages/core/src/chains/enums.ts", whole: false },
-  { mirror: "src/lebroker/core/enums.ts", source: ["packages/core/src/enums.ts", "apps/web/src/rules/core/enums.ts"], whole: false },
+  { mirror: "src/lebroker/core/enums.ts", source: ["packages/core/src/enums.ts", "apps/web/src/domain/core/enums.ts"], whole: false },
   {
     mirror: "src/lebroker/accounts/enums.ts",
     source: ["packages/accounts/src/enums.ts", "apps/web/src/accounts/enums.ts"],
@@ -77,6 +77,18 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   { mirror: "src/lebroker/signer/lighterPolicy/constants.ts", source: "packages/signer/src/lighterPolicy/constants.ts", whole: false },
   { mirror: "src/lebroker/signer/lamargePolicy/constants.ts", source: "packages/signer/src/lamargePolicy/constants.ts", whole: false },
   { mirror: "src/lebroker/signer/lamargePolicy/enums.ts", source: "packages/signer/src/lamargePolicy/enums.ts", whole: false },
+  {
+    mirror: "src/lebroker/signer/lamargePolicy/takeRecipient.ts",
+    source: "packages/signer/src/lamargePolicy/takeRecipient.ts",
+    whole: true,
+  },
+  {
+    mirror: "src/lebroker/signer/lamargePolicy/types.ts",
+    source: ["packages/signer/src/lamargePolicy/types.ts", "packages/signer/src/types.ts"],
+    whole: false,
+  },
+  { mirror: "src/lebroker/venues/bybit/enums.ts", source: "packages/signer/src/venues/bybit/enums.ts", whole: false },
+  { mirror: "src/lebroker/venues/bybit/constants.ts", source: "packages/signer/src/venues/bybit/constants.ts", whole: false },
   { mirror: "src/lebroker/venues/hyperliquid/constants.ts", source: VENUE("hyperliquid/constants.ts"), whole: false },
   { mirror: "src/lebroker/venues/hyperliquid/enums.ts", source: VENUE("hyperliquid/enums.ts"), whole: false },
   { mirror: "src/lebroker/venues/hyperliquid/agents/constants.ts", source: VENUE("hyperliquid/agents/constants.ts"), whole: false },

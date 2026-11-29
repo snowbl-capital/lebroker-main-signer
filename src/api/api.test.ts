@@ -82,14 +82,16 @@ describe("this deployment's agents' names", () => {
         script: 'window.LEBROKER_DEPLOYMENT = {"apiUrl":"/api","hyperliquidAgentName":"leneutre","asterAgentName":"leneutre-dev"}\n',
       }),
     ).toEqual({ hyperliquidAgentName: "leneutre", asterAgentName: "leneutre-dev" })
-    expect(agentNamesOf({ script: 'window.LEBROKER_DEPLOYMENT = {"hyperliquidAgentName":" ","asterAgentName":3}' })).toEqual({
+    expect(agentNamesOf({ script: 'window.LEBROKER_DEPLOYMENT = {"hyperliquidAgentName":" "}' })).toEqual({
       hyperliquidAgentName: "leneutre-local",
       asterAgentName: "leneutre-local",
     })
   })
 
   test("are never read from a script that isn't the executor's assignment of its settings", () => {
-    for (const script of ["", "alert(1)", "window.LEBROKER_DEPLOYMENT = {", 'window.OTHER = {"hyperliquidAgentName":"x"}']) {
+    const settings = ["", "alert(1)", "window.LEBROKER_DEPLOYMENT = {", 'window.OTHER = {"hyperliquidAgentName":"x"}']
+    // A setting of another type than lebroker writes is no deployment's, as the web reads it: never read as unset.
+    for (const script of [...settings, 'window.LEBROKER_DEPLOYMENT = {"asterAgentName":3}']) {
       expect(() => agentNamesOf({ script })).toThrow(ApiErrorText.NOT_DEPLOYMENT)
     }
   })

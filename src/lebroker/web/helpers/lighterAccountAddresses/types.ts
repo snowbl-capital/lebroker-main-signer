@@ -3,4 +3,6 @@ type LighterAccountAddressesProps = { indexes: readonly number[] }
 
 type LighterAccountAddressProps = { index: number }
 
-export type { LighterAccountAddressProps, LighterAccountAddressesProps }
+type AnswerProps = { index: number; owner: string }
+
+export type { LighterAccountAddressProps, LighterAccountAddressesProps, AnswerProps }

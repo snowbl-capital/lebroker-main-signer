@@ -1,4 +1,4 @@
-import { Network } from "../../core/model"
+import { DAY_MS, Network } from "../../core/model"
 import { AsterAgentKind } from "./enums"
 
 /** The chain id in the EIP-712 domain of the agent's signed requests, per network. */
@@ -29,7 +29,7 @@ const AGENT_NAME_SUFFIXES: Record<AsterAgentKind, string> = {
 }
 
 /** An approval lasts this long; once Aster forgets the agent, the trader approves it again. */
-const AGENT_TTL_MS = 180 * 24 * 60 * 60 * 1000
+const AGENT_TTL_MS = 180 * DAY_MS
 
 const CONVERT_AGENT_NAME = `${AGENT_NAME}${AGENT_NAME_SUFFIXES[AsterAgentKind.CONVERT]}`
 

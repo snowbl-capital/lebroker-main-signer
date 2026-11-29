@@ -23,9 +23,15 @@ import {
   type TransferTyped,
   type Typed,
 } from "@lamarge/sdk/protocol"
-import { SignaturePayloadKind, SignatureRequestReason } from "../lebroker/accounts/model"
+import { EIP712_DOMAIN, SignaturePayloadKind, SignatureRequestReason } from "../lebroker/accounts/model"
 import { shortAddress } from "../lebroker/core/model"
-import { LAMARGE_SIGNED_VENUES, LIGHTER_REGISTRATION_MESSAGE, LIGHTER_TRANSFER_MESSAGE, MAX_TAKE_LOSS_BPS } from "../lebroker/signer/model"
+import {
+  LAMARGE_SIGNED_VENUES,
+  LIGHTER_REGISTRATION_MESSAGE,
+  LIGHTER_TRANSFER_MESSAGE,
+  MAX_TAKE_LOSS_BPS,
+  venueTakeRecipient,
+} from "../lebroker/signer/model"
 import { formatUnits } from "viem"
 import {
   BPS,
@@ -49,15 +55,18 @@ import type {
   LaMargeTypedProps,
   LaMargeTypedRuleProps,
   LighterTakeProps,
+  SdkTypesProps,
   SendTypedProps,
   SignedDepositDeliveryProps,
   SignedVenueOnProps,
   SignSummary,
   StartedByProps,
   SummaryLine,
+  TakeRecipientLinesProps,
   TakePaymentsProps,
   UnitsProps,
   VenueOfProps,
+  VenueTakeProps,
 } from "./types"
 import {
   chainOf,
@@ -66,6 +75,7 @@ import {
   hexIndex,
   isAddress,
   laMargeCheck,
+  provenDeposit,
   recipientSubAccount,
   refuse,
   text,
@@ -83,14 +93,7 @@ function sdkTyped({ typedData }: ChainOfProps): Typed {
     refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
   }
   return {
-    types: {
-      EIP712Domain: EIP712_DOMAIN_FIELDS.filter(field => names.includes(field.name)),
-      ...Object.fromEntries(
-        Object.entries(typedData.types)
-          .filter(entry => entry[0] !== "EIP712Domain")
-          .map(entry => [entry[0], [...entry[1]]]),
-      ),
-    },
+    types: sdkTypes({ typedData, names }),
     primaryType: typedData.primaryType,
     domain: {
       name: text({ value: typedData.domain.name }),
@@ -119,14 +122,7 @@ function sendTyped({ typedData, op }: SendTypedProps): TransferTyped {
     refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
   }
   return {
-    types: {
-      EIP712Domain: EIP712_DOMAIN_FIELDS.filter(field => names.includes(field.name)),
-      ...Object.fromEntries(
-        Object.entries(typedData.types)
-          .filter(entry => entry[0] !== "EIP712Domain")
-          .map(entry => [entry[0], [...entry[1]]]),
-      ),
-    },
+    types: sdkTypes({ typedData, names }),
     primaryType: OP_TYPE,
     domain: {
       name: text({ value: typedData.domain.name }),
@@ -149,8 +145,8 @@ function sendTyped({ typedData, op }: SendTypedProps): TransferTyped {
  * (`checkSend`), from Main's own account: on Polymarket, where the wallet shows only a hash, the operation the request
  * carries, whose account, token, amount and recipient it checks, and whose hash must be the one signed.
  */
-function send({ typedData, user, accounts, now, request, send: asked }: LaMargeSendRuleProps): SignSummary {
-  const to = recipientSubAccount({ address: asked.recipient, accounts })
+function send({ typedData, user, accounts, approvedRecipients, now, request, send: asked }: LaMargeSendRuleProps): SignSummary {
+  const to = recipientSubAccount({ address: asked.recipient, accounts, approvedRecipients })
   const typed = sendTyped({ typedData, op: asked.op })
   const sent = laMargeCheck({ check: () => BigInt(asked.amount) })
   laMargeCheck({ check: () => checkSend(typed, asked.venue, user.address, text({ value: to.address }), sent, now / 1000) })
@@ -194,7 +190,7 @@ function deliveryVenue({ paid }: DeliveryVenueProps): string {
  * A take held to LaMarge's attestation of it, where the signing side verified one: a take's own, never a setup step's,
  * from the venue Main pays on, each delivery into the venue and to the recipient LaMarge committed to. Inside Aster or
  * Lighter, where the payment goes to the maker, the attestation alone says where the take delivers. LaMarge's word
- * never widens what the rules allow: they still hold the recipient to Main.
+ * never widens what the rules allow: they still hold the recipient to Main, or to the Bybit deposit address Main signed.
  */
 function checkAttested({ attested, from, deliveries }: AttestedDeliveryProps): void {
   if (attested === undefined) {
@@ -394,7 +390,7 @@ function startedBy({ reason }: StartedByProps): SummaryLine[] {
  * its windows, as LaMarge's SDK checks a take's payment (`checkAsterTakeIntent`). The take is the request's, as
  * LaMarge's API answered it: no maker's signature binds its recipient, so the summary names it.
  */
-function asterTake({ typed, user, take, now, request, attested }: LaMargeTypedProps): SignSummary {
+function asterTake({ typed, user, take, now, request, attested, depositAddress }: LaMargeTypedProps): SignSummary {
   const transfer = laMargeCheck({ check: () => asterTransfer(typed) })
   if (!isAddress({ address: transfer.user, other: user.address })) {
     refuse({ refusal: SignableRefusal.OTHER_MAIN })
@@ -402,15 +398,17 @@ function asterTake({ typed, user, take, now, request, attested }: LaMargeTypedPr
   if (take === null) {
     return refuse({ refusal: SignableRefusal.NO_TAKE })
   }
+  const recipient = venueTake({ take, user, depositAddress })
   const item = { kind: LaMargeWord.ASTER_TRANSFER, signer: user.address, fill_id: take.fills[0]?.id, typed_data: typed }
   const fills = feeNamedFills({ take })
-  laMargeCheck({ check: () => checkAsterTakeIntent([item], fills, take.input, user.address, user.address, now / 1000) })
-  checkAttested({ attested, from: LaMargeWord.ASTER, deliveries: [{ to: take.input.to, recipient: user.address }] })
+  laMargeCheck({ check: () => checkAsterTakeIntent([item], fills, take.input, user.address, recipient, now / 1000) })
+  checkAttested({ attested, from: LaMargeWord.ASTER, deliveries: [{ to: take.input.to, recipient }] })
   return {
     action: SignSummaryText.LAMARGE_ASTER_TAKE,
     lines: [
       { label: SignSummaryLabel.AMOUNT, value: units({ value: transfer.amount, venue: LaMargeWord.ASTER }) },
       { label: SignSummaryLabel.MAKER, value: shortAddress({ address: transfer.to }) },
+      ...takeRecipientLines({ recipient, user }),
       ...startedBy({ reason: request.reason }),
     ],
     chainId: typed.domain.chainId,
@@ -427,7 +425,7 @@ function asterTake({ typed, user, take, now, request, attested }: LaMargeTypedPr
  * take and its accounts are the request's, as LaMarge's API and Lighter's answered the executor: Main's wallet can't
  * read Lighter, so the summary names the maker's account.
  */
-function lighterTake({ read, message, user, take, now, request, lamarge, attested }: LighterTakeProps): SignSummary {
+function lighterTake({ read, message, user, take, now, request, lamarge, attested, depositAddress }: LighterTakeProps): SignSummary {
   const fields = {
     from: hexIndex({ hex: read[2] }),
     to: hexIndex({ hex: read[3] }),
@@ -460,18 +458,20 @@ function lighterTake({ read, message, user, take, now, request, lamarge, atteste
     usdc_fee: String(transfer.fee),
     memo: toHex(transfer.memo),
   }
+  const recipient = venueTake({ take, user, depositAddress })
   const item = { kind: LaMargeWord.LIGHTER_TRANSFER, signer: user.address, fill_id: take.fills[0]?.id, typed_data: terms }
   const fills = feeNamedFills({ take })
   laMargeCheck({
-    check: () => checkLighterTakeIntent([item], fills, take.input, user.address, user.address, accounts.from_account_index, now / 1000),
+    check: () => checkLighterTakeIntent([item], fills, take.input, user.address, recipient, accounts.from_account_index, now / 1000),
   })
-  checkAttested({ attested, from: LaMargeWord.LIGHTER, deliveries: [{ to: take.input.to, recipient: user.address }] })
+  checkAttested({ attested, from: LaMargeWord.LIGHTER, deliveries: [{ to: take.input.to, recipient }] })
   return {
     action: SignSummaryText.LAMARGE_LIGHTER_TAKE,
     lines: [
       { label: SignSummaryLabel.AMOUNT, value: units({ value: transfer.amount, venue: LaMargeWord.LIGHTER }) },
       { label: SignSummaryLabel.LIGHTER_FEE, value: units({ value: transfer.fee, venue: LaMargeWord.LIGHTER }) },
       { label: SignSummaryLabel.MAKER_LIGHTER, value: String(transfer.to) },
+      ...takeRecipientLines({ recipient, user }),
       ...startedBy({ reason: request.reason }),
     ],
     chainId: null,
@@ -479,19 +479,19 @@ function lighterTake({ read, message, user, take, now, request, lamarge, atteste
 }
 
 /** Aster: a take's payment to its maker, or the approval of LaMarge's agent, which never withdraws. */
-function asterMessage(props: LaMargeTypedProps): SignSummary {
+function asterMessage({ typed, ...props }: LaMargeTypedProps): SignSummary {
   const aster = CHAINS[LaMargeWord.ASTER] ?? refuse({ refusal: SignableRefusal.UNKNOWN_VENUE })
-  if (props.typed.domain.chainId !== aster.id) {
-    return asterTake(props)
+  if (typed.domain.chainId !== aster.id) {
+    return asterTake({ ...props, typed })
   }
-  const message = text({ value: props.typed.message.msg })
+  const message = text({ value: typed.message.msg })
   const nonce = new URLSearchParams(message).get("nonce") ?? ""
   // The agent's name the request's deployment goes by: approving the other's would revoke that deployment's agent.
   const agentName = deploymentOf({ lamarge: props.lamarge }).asterAgentName
   laMargeCheck({
-    check: () => checkAsterApproval({ message, nonce, expires_at: "", typed_data: props.typed }, props.user.address, props.now, agentName),
+    check: () => checkAsterApproval({ message, nonce, expires_at: "", typed_data: typed }, props.user.address, props.now, agentName),
   })
-  return { action: SignSummaryText.LAMARGE_ASTER_AGENT, lines: [], chainId: props.typed.domain.chainId }
+  return { action: SignSummaryText.LAMARGE_ASTER_AGENT, lines: [], chainId: typed.domain.chainId }
 }
 
 /**
@@ -499,25 +499,25 @@ function asterMessage(props: LaMargeTypedProps): SignSummary {
  * whose funds go to its pinned escrow, back to Main, or, for a take paid inside Aster or Lighter, to the maker who
  * fills it.
  */
-function laMargeTyped(props: LaMargeTypedRuleProps): SignSummary {
+function laMargeTyped({ send: terms, ...props }: LaMargeTypedRuleProps): SignSummary {
   // A send to another account names its terms: held to them, never read as a withdrawal to Main.
-  if (props.send !== null) {
-    return send({ ...props, send: props.send })
+  if (terms !== null) {
+    return send({ ...props, send: terms })
   }
   const typed = sdkTyped(props)
   switch (typed.primaryType) {
     case LaMargeWord.PERMIT_TYPE:
-      return permit({ ...props, typed })
+      return permit({ ...props, send: terms, typed })
     case LaMargeWord.PAY_TAKE_TYPE:
-      return payment({ ...props, typed })
+      return payment({ ...props, send: terms, typed })
     case LaMargeWord.REFUND_TYPE:
-      return refund({ ...props, typed })
+      return refund({ ...props, send: terms, typed })
     case LaMargeWord.SEND_ASSET_TYPE:
     case LaMargeWord.ACTION_TYPE:
     case LaMargeWord.WITHDRAW_TYPE:
-      return withdrawal({ ...props, typed })
+      return withdrawal({ ...props, send: terms, typed })
     case LaMargeWord.MESSAGE_TYPE:
-      return asterMessage({ ...props, typed })
+      return asterMessage({ ...props, send: terms, typed })
     default:
       return refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
   }
@@ -527,11 +527,10 @@ function laMargeTyped(props: LaMargeTypedRuleProps): SignSummary {
  * A message for LaMarge: Main's sign-in on LaMarge's app, the registration of LaMarge's Lighter key at its index, or
  * the payment of a take inside Lighter to its maker.
  */
-function laMargeMessage(props: LaMargeMessageRuleProps): SignSummary {
-  const message = props.message
+function laMargeMessage({ message, ...props }: LaMargeMessageRuleProps): SignSummary {
   const transfer = LIGHTER_TRANSFER_MESSAGE.exec(message)
   if (transfer !== null) {
-    return lighterTake({ ...props, read: transfer })
+    return lighterTake({ ...props, message, read: transfer })
   }
   const registration = LIGHTER_REGISTRATION_MESSAGE.exec(message)
   if (registration !== null) {
@@ -574,6 +573,36 @@ function laMargeMessage(props: LaMargeMessageRuleProps): SignSummary {
   }
   laMargeCheck({ check: () => checkLoginChallenge(challenge, origin, props.now) })
   return { action: SignSummaryText.LAMARGE_SIGN_IN, lines: [], chainId: null }
+}
+
+/** The types as LaMarge's SDK reads them: the domain's own type, of the fields it names, then the request's own. */
+function sdkTypes({ typedData, names }: SdkTypesProps): Typed["types"] {
+  return {
+    EIP712Domain: EIP712_DOMAIN_FIELDS.filter(field => names.includes(field.name)),
+    ...Object.fromEntries(
+      Object.entries(typedData.types)
+        .filter(entry => entry[0] !== EIP712_DOMAIN)
+        .map(entry => [entry[0], [...entry[1]]]),
+    ),
+  }
+}
+
+/**
+ * Whom a take paid inside Aster or Lighter delivers to: Main itself, or Main's own Bybit deposit address, the one Main
+ * signed and the browser recovered to Main (`provenDeposit`), for a move into Bybit, as LaMarge's signers all hold it
+ * (`venueTakeRecipient`). Any other is refused: the request's word alone never names it.
+ */
+function venueTake({ take, user, depositAddress }: VenueTakeProps): string {
+  const recipient = venueTakeRecipient({ take, payer: user.address, bybitDeposit: provenDeposit({ depositAddress }) })
+  return recipient ?? refuse({ refusal: SignableRefusal.NOT_TAKE_RECIPIENT })
+}
+
+/** The deposit address a take inside a venue delivers to, shown before Sign; nothing where it delivers to Main. */
+function takeRecipientLines({ recipient, user }: TakeRecipientLinesProps): SummaryLine[] {
+  if (isAddress({ address: recipient, other: user.address })) {
+    return []
+  }
+  return [{ label: SignSummaryLabel.DEPOSIT_ADDRESS, value: shortAddress({ address: recipient }) }]
 }
 
 export { laMargeMessage, laMargeTyped }
