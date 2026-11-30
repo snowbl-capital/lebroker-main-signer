@@ -10,6 +10,7 @@ const grantPolicies = z.strictObject({
   [GrantFeature.VENUES]: z.enum(GrantAccess),
   [GrantFeature.NOTIFICATIONS]: z.enum(GrantAccess),
   [GrantFeature.MOVE_FUNDS_TO_MAIN]: z.enum(GrantAccess),
+  [GrantFeature.MEMBERS]: z.enum(GrantAccess),
 })
 
 export { grantPolicies }

@@ -94,6 +94,8 @@ enum GrantFeature {
   NOTIFICATIONS = "notifications",
   /** Moves of funds from the sub-account to its Main, and no other: a grantee never moves funds anywhere else. */
   MOVE_FUNDS_TO_MAIN = "moveFundsToMain",
+  /** The account's other wallets: added, changed and revoked by a grantee within their own access. */
+  MEMBERS = "members",
 }
 
 /** How far a grantee goes in a feature: seeing it, or changing it too. */
