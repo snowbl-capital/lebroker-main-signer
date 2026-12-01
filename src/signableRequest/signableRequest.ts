@@ -3,7 +3,6 @@ import { formatUnits } from "viem"
 import { AccountKind, SignatureRequestKind, SignaturePayloadKind } from "../lebroker/accounts/model"
 import { VenueId } from "../lebroker/core/model"
 import { GMX_PERMIT_PRIMARY_TYPE } from "../lebroker/venues/model"
-import { hyperliquidUnifiedAccount } from "./accountModeRules"
 import { HYPERLIQUID_CCTP_TYPE, OP_TYPE, POLYMARKET_PERPS_WITHDRAW_TYPE, SIGNATURE_CHAIN_IDS } from "./constants"
 import { SignableRefusal } from "./enums"
 import { NotSignable } from "./errors"
@@ -141,18 +140,6 @@ function withdrawalSummary({ request, ...props }: RuleProps): SignSummary {
   }
 }
 
-/** Main's own venue account switched to the mode lebroker runs it in (D66): Hyperliquid's unified account only. */
-function accountModeSummary(props: RuleProps): SignSummary {
-  const payload = props.request.payload
-  if (payload.kind !== SignaturePayloadKind.TYPED_DATA) {
-    return refuse({ refusal: SignableRefusal.OPAQUE })
-  }
-  if (props.request.venue !== VenueId.HYPERLIQUID) {
-    return refuse({ refusal: SignableRefusal.UNKNOWN_VENUE })
-  }
-  return hyperliquidUnifiedAccount({ ...props, typedData: payload.typedData })
-}
-
 /** A LaMarge move out of one of Main's venues. */
 function laMargeSummary({ request, ...props }: RuleProps): SignSummary {
   const payload = request.payload
@@ -215,8 +202,6 @@ function summaryOf({ request, ...props }: RuleProps): SignSummary {
       return withdrawalSummary({ ...props, request })
     case SignatureRequestKind.LAMARGE_MOVE:
       return laMargeSummary({ ...props, request })
-    case SignatureRequestKind.ACCOUNT_MODE:
-      return accountModeSummary({ ...props, request })
     default:
       return refuse({ refusal: SignableRefusal.UNKNOWN_KIND })
   }

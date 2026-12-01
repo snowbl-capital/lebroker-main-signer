@@ -1,0 +1,2 @@
+# LF everywhere, as lebroker writes its files: mirror:check and Prettier read them word for word.
+* text=auto eol=lf

@@ -80,6 +80,7 @@ enum ApiPath {
   MOVES = "/v1/fund-moves",
   /** A move's routes before it starts, best first: their steps, who signs each, their cost and time. */
   MOVES_PLAN = "/v1/fund-moves/plan",
+  MOVES_RECOVER = "/v1/fund-moves/recover",
   /**
    * `?accountId=…&venue=…`: the gas a deposit from a sub-account's own address into a venue needs there, and whether it's
    * held already.

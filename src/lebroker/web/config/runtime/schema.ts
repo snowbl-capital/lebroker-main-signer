@@ -1,8 +1,5 @@
 import { z } from "zod"
 
-/** A missing or malformed setting reads as empty and falls through to the next source. */
-const setting = z.string().catch("")
-
 /** What deployment.js sets: a setting it leaves out is unset; one of another type throws, never read as unset. */
 const deploymentSettings = z.object({
   appUrl: z.string().optional(),
@@ -19,4 +16,4 @@ const deploymentSettings = z.object({
   referralCodes: z.record(z.string(), z.string()).optional(),
 })
 
-export { deploymentSettings, setting }
+export { deploymentSettings }

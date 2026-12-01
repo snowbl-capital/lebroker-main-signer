@@ -39,8 +39,6 @@ enum SignatureRequestKind {
   /** A transfer from Main to another account inside a venue. */
   TRANSFER = "transfer",
   WITHDRAWAL = "withdrawal",
-  /** Main's own venue account switched to the mode lebroker runs it in: Hyperliquid's unified account (D66). */
-  ACCOUNT_MODE = "account-mode",
 }
 
 /** Why it's asked. */

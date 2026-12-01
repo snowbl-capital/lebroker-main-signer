@@ -37,7 +37,7 @@ enum SignableRefusal {
   DEPOSIT_TOO_SMALL = "This withdrawal is less than the venue opens an account from once Hyperliquid's fee is out.",
   DEPOSIT_UNREAD = "The venue's deposit address for your Main couldn't be read just now: nothing was signed.",
   /** A LaMarge move's Relay bridge, held to the same checks the signer holds a sub-account's to. */
-  RELAY_BRIDGE = "This bridge isn't part of a LaMarge move paying you or your signed Bybit deposit address, or Relay's order doesn't match it: nothing was signed.",
+  RELAY_BRIDGE = "This bridge isn't part of a LaMarge move paying you, your own Lighter account or your signed Bybit deposit address, or Relay's order doesn't match it: nothing was signed.",
   NOT_DEPOSIT_ADDRESS = "This withdrawal pays an address that isn't the venue's deposit address for your Main.",
   /** Lighter's fast withdrawal is a transfer to its pool, which leneutre pins. */
   /** Main's Deposit Wallet batch for Polymarket's bridge: one pUSD transfer, to the address the browser asked the bridge for. */
@@ -52,8 +52,6 @@ enum SignableRefusal {
   TOO_MANY_ORDERS = "This request lets leneutre's key send more orders than leneutre ever asks for.",
   /** GMX's subaccount approval, whose terms the request states beside what's signed, to show them. */
   OTHER_TERMS = "This request states other terms than the ones it signs.",
-  /** Main's Hyperliquid account switched to a mode (D66): only ever to unified. */
-  NOT_UNIFIED = "This request switches Main's Hyperliquid account to another mode than unified.",
 }
 
 /** The words of a request's decoded summary, shown before Sign. */
@@ -62,7 +60,7 @@ enum SignSummaryText {
   APPROVE_ASTER_AGENT = "Approve leneutre's Aster agent to trade perps for Main, never to withdraw",
   APPROVE_ASTER_CONVERT_AGENT = "Let leneutre convert USDC to USDT on Aster's Spot market for Main: no perps trading, no withdrawal",
   APPROVE_POLYMARKET_PROXY = "Approve leneutre's Polymarket Perps proxy to trade for Main",
-  DELETE_POLYMARKET_PROXY = "Delete one of Main's older Polymarket Perps proxies: Polymarket counts it toward its limit even once expired, so each older one goes before the new one is approved",
+  DELETE_POLYMARKET_PROXY = "Delete one of Main's older Polymarket Perps proxies: Polymarket refused the new one for its limit, which counts expired ones too, so each older one goes before the new one is approved again",
   PROVE_LIGHTER_ACCOUNT = "Prove that this Lighter account is Main's",
   REGISTER_LIGHTER_KEY = "Register leneutre's trading key on Main's Lighter account",
   PERMIT_GMX_USDC = "Let GMX take the USDC your GMX orders pay from your wallet: only GMX's contracts can use it, for your own orders",
@@ -70,7 +68,6 @@ enum SignSummaryText {
   TRANSFER = "Transfer funds from Main to one of your accounts",
   WITHDRAW_TO_MAIN = "Withdraw funds to Main's own wallet",
   WITHDRAW_INTO_LIGHTER = "Withdraw funds from Main's Hyperliquid straight into Main's own Lighter account, which opens it",
-  UNIFY_HYPERLIQUID = "Switch Main's Hyperliquid account to unified mode: one balance per asset backs all of its positions",
   WITHDRAW_INTO_BYBIT = "Withdraw funds from Main's Hyperliquid straight into Main's own Bybit account, by its deposit address",
   LIGHTER_FAST_INTO_BYBIT = "Withdraw funds from Main's Lighter straight into Main's own Bybit account by a fast withdrawal, to its deposit address",
   POLYMARKET_PERPS_TO_WALLET = "Withdraw Main's Polymarket Perps margin to Main's own Polymarket Deposit Wallet, which Polymarket's bridge then pays into Main's Bybit account from",
@@ -97,8 +94,6 @@ enum SignSummaryLabel {
   PROXY = "Proxy",
   VALID_UNTIL = "Valid until",
   CHAIN = "Signed on chain",
-  /** The venue account a request changes, as its short address. */
-  ACCOUNT = "Account",
   ACCOUNT_INDEX = "Lighter account",
   KEY_INDEX = "Key index",
   AMOUNT = "Amount",

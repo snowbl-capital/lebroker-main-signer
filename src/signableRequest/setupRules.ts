@@ -16,6 +16,7 @@ import {
   GMX_APPROVAL_PRIMARY_TYPE,
   GMX_APPROVAL_TYPES,
   GMX_NO_INTEGRATION,
+  GMX_NO_SIGNATURE_WRAPPER,
   GMX_PERMIT_DOMAIN,
   GMX_PERMIT_PRIMARY_TYPE,
   GMX_PERMIT_TYPES,
@@ -200,18 +201,24 @@ function lighterRegistration({ message }: MessageRuleProps): SignSummary {
 
 /**
  * GMX: Main approves lebroker's key as a subaccount of its wallet, for orders alone, 90 days and 18,000 orders at most,
- * on Arbitrum. GMX pays every order's output to Main's wallet, and a subaccount can't withdraw. The terms the request
- * states beside it must be the ones signed.
+ * on Arbitrum, through GMX's 2.2.1 subaccount router: an approval for any other router, or of another wallet's
+ * account, is refused. GMX pays every order's output to Main's wallet, and a subaccount can't withdraw. The terms the
+ * request states beside it must be the ones signed.
  */
 function gmxApproval({ typedData, user, askedAt, approval }: GmxApprovalRuleProps): SignSummary {
   expectDomain({ typedData, domain: GMX_APPROVAL_DOMAIN })
   expectTypes({ typedData, types: GMX_APPROVAL_TYPES, primaryType: GMX_APPROVAL_PRIMARY_TYPE })
+  if (!isAddress({ address: typedData.message.account, other: user.address })) {
+    refuse({ refusal: SignableRefusal.OTHER_MAIN })
+  }
   if (
     typedData.message.shouldAdd !== true ||
-    text({ value: typedData.message.integrationId }).toLowerCase() !== GMX_NO_INTEGRATION.toLowerCase()
+    text({ value: typedData.message.integrationId }).toLowerCase() !== GMX_NO_INTEGRATION.toLowerCase() ||
+    text({ value: typedData.message.eip6492SignatureWrapperHash }).toLowerCase() !== GMX_NO_SIGNATURE_WRAPPER.toLowerCase()
   ) {
     refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
   }
+  wholeNumber({ value: typedData.message.revocationCounter })
   if (text({ value: typedData.message.actionType }).toLowerCase() !== GMX_SUBACCOUNT_ORDER_ACTION.toLowerCase()) {
     refuse({ refusal: SignableRefusal.OTHER_PERMISSIONS })
   }
