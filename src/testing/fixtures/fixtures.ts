@@ -61,6 +61,7 @@ function fakeUserOf({ id, address, subAddress, sharedAddress, ownerAddress }: Fa
               [GrantFeature.VENUES]: GrantAccess.READ,
               [GrantFeature.NOTIFICATIONS]: GrantAccess.READ,
               [GrantFeature.MOVE_FUNDS_TO_MAIN]: GrantAccess.READ,
+              [GrantFeature.MEMBERS]: GrantAccess.READ,
             },
           },
         ]
