@@ -13,7 +13,11 @@ import {
   MAX_BLIND_PASSES,
   MAX_DECLINE_REASON,
   MAX_SEND_ATTEMPTS,
+  FORBIDDEN_STATUS,
   POLL_MS,
+  RATE_LIMIT_BACKOFF_MS,
+  RATE_LIMITED_STATUS,
+  UNAUTHORIZED_STATUS,
   SAFETY_POLL_MS,
   SERVER_ERROR_STATUS,
   SETTLED_STATUSES,
@@ -32,6 +36,7 @@ import type {
   HandleProps,
   LogReadFailedProps,
   LogUnreadableAccountsProps,
+  OutcomeOfProps,
   WalletSigner,
 } from "./types"
 import {
@@ -114,6 +119,14 @@ function createWalletSigner({
   let blindPasses = 0
   // Stops the stream open now, when the signer lets it go; null while none is open.
   let streamStop: AbortController | null = null
+  // Signatures to send again, not before this time: after a 429.
+  const notBefore = new Map<string, number>()
+  // Signatures refused for a lapsed session time and again: tried again on the next stream.
+  const heldForStream = new Set<string>()
+  // Whether the last pass left a signature to send again: passes then run every few seconds.
+  let retryPending = false
+  // Whether a decline of this pass wasn't taken for now: the pass then counts as blind.
+  let declineFailed = false
   // What waits for a pass that reads before the stream is opened again.
   const readableWaiters: (() => void)[] = []
 
@@ -196,7 +209,8 @@ function createWalletSigner({
       const attempt = (attempts.get(request.id) ?? 0) + 1
       attempts.set(request.id, attempt)
       const status = error instanceof ApiError ? error.status : null
-      const retry = (status === null || status >= SERVER_ERROR_STATUS) && attempt < MAX_SEND_ATTEMPTS
+      const transient = status === null || status >= SERVER_ERROR_STATUS || status === RATE_LIMITED_STATUS || status === UNAUTHORIZED_STATUS
+      const retry = transient && attempt < MAX_SEND_ATTEMPTS
       log({
         event: LogEvent.FAILED,
         wallet: wallet.info,
@@ -204,11 +218,21 @@ function createWalletSigner({
         fields: { step: FailedStep.SEND, error: errorText({ error }), status, attempt, retry },
       })
       if (retry) {
+        retryPending = true
+        if (status === RATE_LIMITED_STATUS) {
+          notBefore.set(request.id, now() + RATE_LIMIT_BACKOFF_MS * 2 ** (attempt - 1))
+        }
         return false
       }
-      // Gone, or settled meanwhile: nothing is left to decline.
+      // Gone, settled meanwhile, or refused by its venue, which settles it: nothing is left to decline.
       if (status !== null && SETTLED_STATUSES.has(status)) {
         done.add(request.id)
+        return false
+      }
+      // A session that lapses time and again is no reason to give the request up for good: tried on the next stream.
+      if (status === UNAUTHORIZED_STATUS) {
+        heldForStream.add(request.id)
+        attempts.delete(request.id)
         return false
       }
       // Refused, or failed time and again: the browser's, told so in lebroker's words, rather than left silent.
@@ -234,7 +258,8 @@ function createWalletSigner({
   /**
    * Tells lebroker this signer won't sign a request, once per stream: the user's pages then offer it in the browser at
    * once, and their channels hear it, rather than waiting on this signer. Told again on the next pass when lebroker
-   * didn't answer, or failed.
+   * didn't answer, failed, or didn't take this session as its signer's; the pass then counts as blind, so a decline
+   * that keeps failing lets the stream go.
    */
   async function decline({ id, reason, logged }: DeclineProps): Promise<void> {
     if (declined.has(id)) {
@@ -245,8 +270,9 @@ function createWalletSigner({
       await client.decline({ id, reason: reason.slice(0, MAX_DECLINE_REASON) })
     } catch (error) {
       const status = error instanceof ApiError ? error.status : null
-      if (status === null || status >= SERVER_ERROR_STATUS) {
+      if (status === null || status >= SERVER_ERROR_STATUS || status === FORBIDDEN_STATUS || status === UNAUTHORIZED_STATUS) {
         declined.delete(id)
+        declineFailed = true
       }
       log({
         event: LogEvent.FAILED,
@@ -340,8 +366,15 @@ function createWalletSigner({
     }
   }
 
+  /** A pass's outcome: blind when it was, or when a decline wasn't taken. */
+  function outcomeOf({ blind }: OutcomeOfProps): PassOutcome {
+    return blind || declineFailed ? PassOutcome.BLIND : PassOutcome.READ
+  }
+
   async function passOnce(): Promise<PassOutcome> {
     lastPass = now()
+    retryPending = false
+    declineFailed = false
     let listed
     try {
       listed = await client.signatureRequests()
@@ -355,7 +388,7 @@ function createWalletSigner({
     )
     const session = client.session()
     if (waiting.length === 0 || session === null) {
-      return blind ? PassOutcome.BLIND : PassOutcome.READ
+      return outcomeOf({ blind })
     }
     // The user's accounts, and the sub-accounts shared with them, as the service lists them now, as the web reads them
     // before each signature: where funds may go. One that doesn't read is no destination.
@@ -385,6 +418,13 @@ function createWalletSigner({
       if (stopping.signal.aborted) {
         break
       }
+      if (heldForStream.has(request.id)) {
+        continue
+      }
+      if (now() < (notBefore.get(request.id) ?? Number.NEGATIVE_INFINITY)) {
+        retryPending = true
+        continue
+      }
       const reason = gaveUp.get(request.id)
       if (reason !== undefined) {
         await decline({ id: request.id, reason, logged: { id: request.id, kind: request.kind, venue: request.venue } })
@@ -393,13 +433,13 @@ function createWalletSigner({
       const held = await handle({ request, accounts: read.accounts, shared: read.shared, approved, session, agentNames })
       blind ||= held
     }
-    return blind ? PassOutcome.BLIND : PassOutcome.READ
+    return outcomeOf({ blind })
   }
 
   /**
    * Counts the passes in a row that couldn't read what deciding needs. At `MAX_BLIND_PASSES`, the stream is let go:
-   * lebroker stops counting this signer as connected, tells Main's channels and offers the requests in the browser. A
-   * pass that reads lets the stream open again.
+   * lebroker stops counting this signer as connected, and the user's pages offer the requests in the browser (the
+   * signer's presence reaches the pages only, not Main's channels). A pass that reads lets the stream open again.
    */
   function afterPass({ outcome }: AfterPassProps): void {
     if (outcome === PassOutcome.READ) {
@@ -465,8 +505,10 @@ function createWalletSigner({
           if (!released) {
             wait = STREAM_RETRY_FIRST_MS
           }
-          // A new stream may be a restarted service's, which forgot what this signer refused.
+          // A new stream may be a restarted service's, which forgot what this signer refused; a session that lapsed may
+          // hold again.
           declined.clear()
+          heldForStream.clear()
           log({ event: LogEvent.STREAM, wallet: wallet.info, fields: { stage: StreamStage.CONNECTED } })
           // What was asked while it was down.
           void pass()
@@ -503,12 +545,12 @@ function createWalletSigner({
 
   function start(): void {
     log({ event: LogEvent.STARTED, wallet: wallet.info })
-    // Polling covers the stream's absence, and its silence now and then; every few seconds too while reads fail, so
-    // blind passes let the stream go soon.
+    // Polling covers the stream's absence, and its silence now and then; every few seconds too while reads or declines
+    // fail, so blind passes let the stream go soon, and while a signature waits to be sent again.
     stopPolling = timers.every({
       ms: POLL_MS,
       run: () => {
-        if (!streamUp || blindPasses > 0 || now() - lastPass >= SAFETY_POLL_MS) {
+        if (!streamUp || blindPasses > 0 || retryPending || now() - lastPass >= SAFETY_POLL_MS) {
           void pass()
         }
       },

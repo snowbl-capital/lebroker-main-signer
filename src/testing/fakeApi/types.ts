@@ -25,7 +25,8 @@ type AddRequestProps = { userId: string; request: SignatureRequestView }
 
 type UserProps = { userId: string }
 
-type FailSignProps = { status: number; error: string }
+/** `times`: how many calls in a row fail so, one by default. */
+type FailSignProps = { status: number; error: string; times?: number }
 
 /**
  * An address-book entry the fake lists, as given, unchecked, as a service gone wrong may list anything: `recipients`, the
@@ -73,6 +74,8 @@ type FakeApi = {
   expireSessions: () => void
   /** The next submission is refused with this status, as when the venue fails. */
   failNextSign: (props: FailSignProps) => void
+  /** The next declines are refused with this status. */
+  failNextDeclines: (props: FailSignProps) => void
   /** Answers the user's reads of Main's Bybit deposit address so from now on; none answered before (404). */
   setBybitDeposit: (props: SetBybitDepositProps) => void
   addEntry: (props: AddEntryProps) => void

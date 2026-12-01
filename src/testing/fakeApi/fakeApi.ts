@@ -87,6 +87,10 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
   const bybitDeposits = new Map<string, unknown>()
   const encoder = new TextEncoder()
   let failure: FailSignProps | null = null
+  // Failures left for the next signatures or declines: each call takes one.
+  let signFailuresLeft = 0
+  let declineFailure: FailSignProps | null = null
+  let declineFailuresLeft = 0
   let bookFails = false
   let accountsFail = false
   let oddAnswers = false
@@ -179,7 +183,10 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     }
     if (failure !== null) {
       const failed = failure
-      failure = null
+      signFailuresLeft -= 1
+      if (signFailuresLeft <= 0) {
+        failure = null
+      }
       return json({ body: { error: failed.error }, status: failed.status })
     }
     found.state = SignatureRequestState.SIGNED
@@ -195,6 +202,14 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     const raw = (rawRequests.get(user.id) ?? []).find(item => rawIdOf({ item }) === id)
     if (found === undefined && raw === undefined) {
       return json({ body: { error: "This signature request isn't yours, or it's gone" }, status: 404 })
+    }
+    if (declineFailure !== null) {
+      const failed = declineFailure
+      declineFailuresLeft -= 1
+      if (declineFailuresLeft <= 0) {
+        declineFailure = null
+      }
+      return json({ body: { error: failed.error }, status: failed.status })
     }
     if (found !== undefined) {
       found.signerDeclined = body.reason
@@ -320,6 +335,11 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     expireSessions: () => sessions.clear(),
     failNextSign: props => {
       failure = props
+      signFailuresLeft = props.times ?? 1
+    },
+    failNextDeclines: props => {
+      declineFailure = props
+      declineFailuresLeft = props.times ?? 1
     },
     setBybitDeposit: ({ userId, body }) => {
       bybitDeposits.set(userId, body)

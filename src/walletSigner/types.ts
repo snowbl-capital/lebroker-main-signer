@@ -81,6 +81,9 @@ type DeclineUnreadableProps = { unreadable: readonly UnreadableRequest[] }
 /** The accounts that didn't read, as the service listed them. */
 type LogUnreadableAccountsProps = { unreadable: readonly UnreadableAccount[] }
 
+/** Whether a pass was blind, so far as its reads go. */
+type OutcomeOfProps = { blind: boolean }
+
 /** Whether a pass read what deciding needs. */
 type AfterPassProps = { outcome: PassOutcome }
 
@@ -152,6 +155,7 @@ export type {
   LogReadFailedProps,
   LogUnreadableAccountsProps,
   OnReadFailure,
+  OutcomeOfProps,
   ReadFailureProps,
   RequestReadProps,
   StillWaitsProps,

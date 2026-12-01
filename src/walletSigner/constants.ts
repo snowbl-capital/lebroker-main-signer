@@ -14,24 +14,45 @@ const STREAM_RETRY_FIRST_MS = 1_000
 const STREAM_RETRY_MAX_MS = 30_000
 
 /**
- * A signature the service couldn't send on (it didn't answer, or its venue failed: 5xx) is sent again on the next
- * passes, this many times in all. A refusal of the signature itself (4xx) is final: the request is declined, for the
- * browser, its reason said.
+ * A signature the service couldn't take for now (it didn't answer, its venue failed: 5xx, it's rate limited: 429, or the
+ * session lapsed again: 401) is sent again on the next passes, a pass every few seconds meanwhile, this many times in
+ * all. Any other refusal of the signature itself (4xx) is final: the request is declined, for the browser, its reason
+ * said.
  */
 const MAX_SEND_ATTEMPTS = 3
 
+/** Too many calls: the signature is sent again after a wait, doubled at each attempt. */
+const RATE_LIMITED_STATUS = 429
+
+/** The first wait after a 429, in ms. */
+const RATE_LIMIT_BACKOFF_MS = 10_000
+
 /**
- * The refusals of a signature that say the request is gone or already settled (not found, conflict): nothing is left
- * to decline. Any other refusal of a signature declines the request, its reason said, for the browser.
+ * The session lapsed though it was opened again once: a signature refused so many times is tried again on the next
+ * stream, never given up for good, and a decline is told again on the next pass.
  */
-const SETTLED_STATUSES: ReadonlySet<number> = new Set([404, 409])
+const UNAUTHORIZED_STATUS = 401
+
+/**
+ * A decline refused as not the Main signer's (`NOT_MAIN_SIGNER`): lebroker no longer takes this session as its signer's,
+ * so the pass counts as blind, and the decline is told again on the next pass.
+ */
+const FORBIDDEN_STATUS = 403
+
+/**
+ * The refusals of a signature that say the request is gone or already settled: not found, conflict, or refused by its
+ * venue (422 `REFUSED`, which settles it as failed). Nothing is left to decline. Any other refusal of a signature
+ * declines the request, its reason said, for the browser.
+ */
+const SETTLED_STATUSES: ReadonlySet<number> = new Set([404, 409, 422])
 
 /**
  * How many passes in a row may fail to read what deciding needs (the requests, the accounts, the deployment, the
- * address book a request waits on, or a request too unreadable to decline) before the signer lets its event stream go:
- * lebroker then no longer counts it as connected, tells Main's channels and offers the requests in the browser at
- * once. With a pass every few seconds while a read fails (`POLL_MS`), the stream goes after about ten seconds of
- * failures, past a single failed read. It's opened again once a pass reads, after the stream's own backoff.
+ * address book a request waits on, a request too unreadable to decline, or a decline lebroker didn't take) before the
+ * signer lets its event stream go: lebroker then no longer counts it as connected, and the user's pages offer the
+ * requests in the browser at once (a change of the signer's presence reaches the pages only, not Main's channels). With
+ * a pass every few seconds while a read fails (`POLL_MS`), the stream goes after about ten seconds of failures, past a
+ * single failed read. It's opened again once a pass reads, after the stream's own backoff.
  */
 const MAX_BLIND_PASSES = 3
 
@@ -82,7 +103,11 @@ export {
   MAX_BLIND_PASSES,
   MAX_DECLINE_REASON,
   MAX_SEND_ATTEMPTS,
+  FORBIDDEN_STATUS,
   POLL_MS,
+  RATE_LIMIT_BACKOFF_MS,
+  RATE_LIMITED_STATUS,
+  UNAUTHORIZED_STATUS,
   SAFETY_POLL_MS,
   SERVER_ERROR_STATUS,
   SETTLED_STATUSES,

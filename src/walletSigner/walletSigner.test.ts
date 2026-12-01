@@ -42,7 +42,7 @@ import {
 } from "../testing/fixtures/fixtures"
 import type { ApproveProps, SetUpProps } from "../testing/fixtures/types"
 import { WalletKey } from "../wallets/wallets"
-import { DEPOSIT_ADDRESS_CACHE_MS, DEPOSIT_ADDRESS_PAUSE_MS, MAX_BLIND_PASSES } from "./constants"
+import { DEPOSIT_ADDRESS_CACHE_MS, DEPOSIT_ADDRESS_PAUSE_MS, MAX_BLIND_PASSES, MAX_SEND_ATTEMPTS, RATE_LIMIT_BACKOFF_MS } from "./constants"
 import { FailedStep, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
 import { createWalletSigner } from "./walletSigner"
 
@@ -228,7 +228,7 @@ describe("a waiting request", () => {
     expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["req-6"])
 
     ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-7", accountId: ctx.mainId, agent: AGENT }) })
-    ctx.api.failNextSign({ status: 422, error: "Hyperliquid refused the approval" })
+    ctx.api.failNextSign({ status: 400, error: "This signature isn't Main's" })
     await ctx.signer.pass()
     await ctx.signer.pass()
     expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-7/sign")).toHaveLength(1)
@@ -237,19 +237,68 @@ describe("a waiting request", () => {
         .read()
         .filter(line => line.event === LogEvent.FAILED)
         .at(-1),
-    ).toMatchObject({ status: 422, retry: false })
+    ).toMatchObject({ status: 400, retry: false })
     // Refused, it's the browser's: declined once, in lebroker's words, rather than left silent.
-    expect(ctx.api.declines).toEqual([{ requestId: "req-7", reason: `${SignerRefusal.SEND_REFUSED} Hyperliquid refused the approval` }])
+    expect(ctx.api.declines).toEqual([{ requestId: "req-7", reason: `${SignerRefusal.SEND_REFUSED} This signature isn't Main's` }])
   })
 
-  test("refused when sent as gone or settled meanwhile (404, 409), is left alone: nothing to decline", async () => {
-    const ctx = await setUp()
-    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-14", accountId: ctx.mainId, agent: AGENT }) })
-    ctx.api.failNextSign({ status: 409, error: "This signature request was already signed, or it expired" })
+  test("refused when sent as gone, settled meanwhile, or refused by its venue (404, 409, 422), is left alone: nothing to decline", async () => {
+    for (const status of [404, 409, 422]) {
+      const ctx = await setUp({ userId: `user-${String(status)}` })
+      const id = `req-14-${String(status)}`
+      ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id, accountId: ctx.mainId, agent: AGENT }) })
+      ctx.api.failNextSign({ status, error: "Hyperliquid refused the approval" })
+      await ctx.signer.pass()
+      await ctx.signer.pass()
+      expect(ctx.api.calls.filter(call => call === `POST /api/v1/signature-requests/${id}/sign`)).toHaveLength(1)
+      expect(ctx.api.declines).toEqual([])
+    }
+  })
+
+  test("rate limited (429), is sent again only after a wait, then signed", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-18", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failNextSign({ status: 429, error: "Too many requests" })
     await ctx.signer.pass()
     await ctx.signer.pass()
-    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-14/sign")).toHaveLength(1)
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-18/sign")).toHaveLength(1)
+    expect(ctx.logs.read().find(line => line.event === LogEvent.FAILED)).toMatchObject({ step: FailedStep.SEND, status: 429, retry: true })
+    clock += RATE_LIMIT_BACKOFF_MS
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["req-18"])
     expect(ctx.api.declines).toEqual([])
+  })
+
+  test("refused for a lapsed session time and again (401), is neither given up nor declined: tried again on the next stream", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-19", accountId: ctx.mainId, agent: AGENT }) })
+    // Each attempt signs in again once, and is refused twice.
+    ctx.api.failNextSign({ status: 401, error: "Sign in first", times: 2 * MAX_SEND_ATTEMPTS })
+    for (let attempt = 0; attempt <= MAX_SEND_ATTEMPTS; attempt += 1) {
+      await ctx.signer.pass()
+    }
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-19/sign")).toHaveLength(2 * MAX_SEND_ATTEMPTS)
+    expect(ctx.api.submissions).toEqual([])
+    expect(ctx.api.declines).toEqual([])
+    ctx.signer.start()
+    await ctx.api.submitted({ requestId: "req-19" })
+    await ctx.signer.stop()
+  })
+
+  test("waiting to be sent again, is sent on the next poll, a few seconds on, though the stream is up", async () => {
+    const ctx = await setUp()
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    await ctx.signer.pass()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-20", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failNextSign({ status: 502, error: "Hyperliquid didn't answer" })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toEqual([])
+    // Not a minute on: the poll every few seconds sends it again.
+    ctx.timers.tick()
+    await ctx.api.submitted({ requestId: "req-20" })
+    await ctx.signer.stop()
   })
 
   test("failing to be sent time and again (5xx), is declined once given up, in lebroker's words", async () => {
@@ -1292,5 +1341,34 @@ describe("passes that can't read what deciding needs", () => {
     expect(ctx.logs.read().filter(line => line.stage === StreamStage.RELEASED)).toEqual([])
     expect(ctx.api.connected({ userId: ctx.user.id })).toBe(true)
     await ctx.signer.stop()
+  })
+})
+
+describe("declines lebroker doesn't take", () => {
+  test("are told again on the next pass, and, refused as not the Main signer's (403) pass after pass, let the stream go", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: transferRequest({ id: "dec-1", accountId: ctx.mainId, destination: STRANGER }) })
+    ctx.api.failNextDeclines({ status: 403, error: "Only your Main signer reports a request it won't sign", times: 100 })
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    for (let blind = 0; blind < MAX_BLIND_PASSES + 1; blind += 1) {
+      await ctx.signer.pass()
+    }
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.RELEASED })
+    await eventually(() => !ctx.api.connected({ userId: ctx.user.id }))
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/dec-1/decline").length).toBeGreaterThan(MAX_BLIND_PASSES)
+    await ctx.signer.stop()
+  })
+
+  test("failing once (5xx), are told again on the next pass, and the stream holds", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: transferRequest({ id: "dec-2", accountId: ctx.mainId, destination: STRANGER }) })
+    ctx.api.failNextDeclines({ status: 503, error: "The service is busy" })
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([])
+    await ctx.signer.pass()
+    expect(ctx.api.declines.map(own => own.requestId)).toEqual(["dec-2"])
+    await ctx.signer.pass()
+    expect(ctx.api.declines.map(own => own.requestId)).toEqual(["dec-2"])
   })
 })
