@@ -6,10 +6,11 @@ import { join, resolve } from "node:path"
 import ts from "typescript"
 import { MIRRORED_FILES } from "./constants"
 import type { CompareProps, DeclarationsProps } from "./types"
+import { withLf } from "./utils"
 
 /** A file's top-level declarations by name, as written, its imports and exports left out. */
 function declarations({ path, text }: DeclarationsProps): Map<string, string> {
-  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
+  const source = ts.createSourceFile(path, withLf({ text }), ts.ScriptTarget.Latest, true)
   const found = new Map<string, string>()
   // A statement that names nothing, such as a test's `describe`, goes by its rank among those: imports shift lines.
   let unnamed = 0

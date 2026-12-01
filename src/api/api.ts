@@ -1,18 +1,18 @@
 import { createSiweMessage } from "viem/siwe"
 import { LogEvent, SessionStage } from "../log/enums"
 import { MAIN_SIGNER_RESOURCE } from "../lebroker/accounts/constants"
-import { accountsList } from "../lebroker/web/hooks/accounts/useAccountsQueryList/schema"
-import { addressBookList } from "../lebroker/web/hooks/addressBook/useAddressBookQueryList/schema"
+import { readItems } from "../helpers/readItems/readItems"
 import { issuedNonce } from "../lebroker/web/hooks/session/useSessionMutationSignIn/schema"
 import { SIGN_IN_STATEMENT, SIGN_IN_TTL_MS } from "../lebroker/web/hooks/session/useSessionMutationSignIn/constants"
 import { sameAddress } from "../lebroker/web/helpers/sameAddress/sameAddress"
-import { requestAnswer, signatureRequestsList } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/schema"
+import { signatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/schema"
+import { accountView, sharedAccountView } from "../lebroker/web/schema"
 import { DEPLOYMENT_CONTENT_TYPE, EVENT_STREAM_CONTENT_TYPE, JSON_CONTENT_TYPE, SIGN_IN_DEFAULT_CHAIN_ID, SIWE_VERSION } from "./constants"
-import { ApiErrorText, ApiRoute, HttpMethod, RequestAction } from "./enums"
+import { AccountList, ApiErrorText, ApiRoute, HttpMethod, RequestAction } from "./enums"
 import { ApiError } from "./errors"
-import { sessionBody } from "./schema"
-import type { ApiClient, CallProps, CreateApiClientProps, Session } from "./types"
-import { agentNamesOf, readAnswer, sessionCookie } from "./utils"
+import { accountsEnvelope, addressBookEnvelope, sessionBody, signatureRequestsEnvelope } from "./schema"
+import type { AccountsRead, ApiClient, CallProps, CreateApiClientProps, Session, SignatureRequestsRead } from "./types"
+import { agentNamesOf, readAnswer, readOk, sessionCookie, unreadableAccountOf, unreadableRequestOf } from "./utils"
 
 /**
  * One Main wallet's client of lebroker's hosted service, signed in as the web app signs in (Sign-In with Ethereum: a
@@ -129,31 +129,52 @@ function createApiClient({ baseUrl, wallet, chainId, log, fetch = globalThis.fet
   return {
     signIn,
     session: () => current,
-    signatureRequests: async () =>
-      readAnswer({ response: await authed({ method: HttpMethod.GET, route: ApiRoute.SIGNATURE_REQUESTS }), schema: signatureRequestsList }),
-    accounts: async () =>
-      readAnswer({ response: await authed({ method: HttpMethod.GET, route: ApiRoute.ACCOUNTS }), schema: accountsList }),
+    signatureRequests: async (): Promise<SignatureRequestsRead> => {
+      const listed = await readAnswer({
+        response: await authed({ method: HttpMethod.GET, route: ApiRoute.SIGNATURE_REQUESTS }),
+        schema: signatureRequestsEnvelope,
+      })
+      const requests = readItems({ items: listed.requests, schema: signatureRequestView })
+      return {
+        requests: requests.read,
+        unreadable: requests.unreadable.map(unread => unreadableRequestOf({ item: unread.item, issues: unread.issues })),
+      }
+    },
+    accounts: async (): Promise<AccountsRead> => {
+      const listed = await readAnswer({
+        response: await authed({ method: HttpMethod.GET, route: ApiRoute.ACCOUNTS }),
+        schema: accountsEnvelope,
+      })
+      const own = readItems({ items: listed.accounts, schema: accountView })
+      const shared = readItems({ items: listed.shared, schema: sharedAccountView })
+      return {
+        accounts: own.read,
+        shared: shared.read,
+        unreadable: [
+          ...own.unreadable.map(unread => unreadableAccountOf({ list: AccountList.OWN, item: unread.item, issues: unread.issues })),
+          ...shared.unreadable.map(unread => unreadableAccountOf({ list: AccountList.SHARED, item: unread.item, issues: unread.issues })),
+        ],
+      }
+    },
     addressBook: async () =>
-      readAnswer({ response: await authed({ method: HttpMethod.GET, route: ApiRoute.ADDRESS_BOOK }), schema: addressBookList }),
+      readAnswer({ response: await authed({ method: HttpMethod.GET, route: ApiRoute.ADDRESS_BOOK }), schema: addressBookEnvelope }),
     sign: async ({ id, signature }) =>
-      readAnswer({
+      readOk({
         response: await authed({
           method: HttpMethod.POST,
           route: ApiRoute.SIGNATURE_REQUESTS,
           suffix: `/${encodeURIComponent(id)}/${RequestAction.SIGN}`,
           body: { signature },
         }),
-        schema: requestAnswer,
       }),
     decline: async ({ id, reason }) =>
-      readAnswer({
+      readOk({
         response: await authed({
           method: HttpMethod.POST,
           route: ApiRoute.SIGNATURE_REQUESTS,
           suffix: `/${encodeURIComponent(id)}/${RequestAction.DECLINE}`,
           body: { reason },
         }),
-        schema: requestAnswer,
       }),
     apiGet: ({ path }) => authed({ method: HttpMethod.GET, route: ApiRoute.API, suffix: path }),
     agentNames: async () => {

@@ -8,6 +8,7 @@ import { join, resolve } from "node:path"
 import ts from "typescript"
 import { MIRRORED_FILES } from "./constants"
 import type { Declared, DeclarationsProps } from "./types"
+import { withLf } from "./utils"
 
 /** A file's top-level declarations by name, as `mirror:check` reads them, each with its doc comment and its export. */
 function declared({ path, text }: DeclarationsProps): Map<string, Declared> {
@@ -55,7 +56,8 @@ for (const file of MIRRORED_FILES) {
   const sources = typeof file.source === "string" ? [file.source] : file.source
   const theirs = new Map<string, Declared>()
   for (const path of sources) {
-    const text = await readFile(join(lebroker, path), "utf8").catch(() => null)
+    const read = await readFile(join(lebroker, path), "utf8").catch(() => null)
+    const text = read === null ? null : withLf({ text: read })
     if (text !== null) {
       for (const [name, value] of declared({ path, text })) {
         if (!theirs.has(name)) {
@@ -68,7 +70,7 @@ for (const file of MIRRORED_FILES) {
     continue
   }
   const mirrorPath = join(root, file.mirror)
-  let text = await readFile(mirrorPath, "utf8")
+  let text = withLf({ text: await readFile(mirrorPath, "utf8") })
   const ours = declared({ path: file.mirror, text })
   // Replaced from the end, so earlier offsets hold.
   const replaced = [...ours.entries()]

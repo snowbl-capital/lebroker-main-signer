@@ -25,7 +25,8 @@ type AddRequestProps = { userId: string; request: SignatureRequestView }
 
 type UserProps = { userId: string }
 
-type FailSignProps = { status: number; error: string }
+/** `times`: how many calls in a row fail so, one by default. */
+type FailSignProps = { status: number; error: string; times?: number }
 
 /**
  * An address-book entry the fake lists, as given, unchecked, as a service gone wrong may list anything: `recipients`, the
@@ -41,6 +42,20 @@ type RemoveEntryProps = { userId: string; message: string }
 type FailAddressBookProps = { failing: boolean }
 
 type RequestIdProps = { requestId: string }
+
+/** Whether a read fails from now on, and with what status: 503 by default. */
+type FailingProps = { failing: boolean; status?: number }
+
+/** Whether the service answers a change with a request of a kind the signer doesn't read, as a newer service may. */
+type AnswerOddlyProps = { odd: boolean }
+
+/** An item listed as given, of a shape the signer may not read. */
+type AddRawProps = { userId: string; item: unknown }
+
+/** An account listed as given: among the user's own, or those shared with them when said. */
+type AddRawAccountProps = AddRawProps & { shared?: boolean }
+
+type RawItemProps = { item: unknown }
 
 /** What the service answers the user's read of Main's Bybit deposit address, as given, unchecked. */
 type SetBybitDepositProps = { userId: string; body: unknown }
@@ -59,6 +74,8 @@ type FakeApi = {
   expireSessions: () => void
   /** The next submission is refused with this status, as when the venue fails. */
   failNextSign: (props: FailSignProps) => void
+  /** The next declines are refused with this status. */
+  failNextDeclines: (props: FailSignProps) => void
   /** Answers the user's reads of Main's Bybit deposit address so from now on; none answered before (404). */
   setBybitDeposit: (props: SetBybitDepositProps) => void
   addEntry: (props: AddEntryProps) => void
@@ -66,6 +83,17 @@ type FakeApi = {
   removeEntry: (props: RemoveEntryProps) => void
   /** Every read of the address book fails from now on (503), or reads again. */
   failAddressBook: (props: FailAddressBookProps) => void
+  /** Every read of the accounts fails from now on (503), or reads again. */
+  failAccounts: (props: FailingProps) => void
+  answerOddly: (props: AnswerOddlyProps) => void
+  /** Lists a request as given, after the others. */
+  addRawRequest: (props: AddRawProps) => void
+  /** Lists an account as given, after the others. */
+  addRawAccount: (props: AddRawAccountProps) => void
+  /** Lists an address-book entry as given, after the others. */
+  addRawEntry: (props: AddRawProps) => void
+  /** Whether the user has an event stream open: whether the service counts the Main signer as connected. */
+  connected: (props: UserProps) => boolean
   /** Resolves once a signature for this request is taken. */
   submitted: (props: RequestIdProps) => Promise<Submission>
   stop: () => Promise<void>
@@ -85,15 +113,20 @@ type SessionBodyProps = { user: FakeUser }
 
 export type {
   AddEntryProps,
+  AddRawAccountProps,
+  AddRawProps,
+  AnswerOddlyProps,
   AddRequestProps,
   Decline,
   FailAddressBookProps,
+  FailingProps,
   FakeEntry,
   FailSignProps,
   FakeApi,
   FakeApiProps,
   FakeUser,
   JsonProps,
+  RawItemProps,
   RemoveEntryProps,
   RequestIdProps,
   RequestProps,

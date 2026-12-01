@@ -43,14 +43,15 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   })),
   ...["constants", "types"].map(name => ({
     mirror: `src/lebroker/core/chains/${name}.ts`,
-    source: `apps/web/src/domain/core/chains/${name}.ts`,
+    source: [`apps/web/src/domain/core/chains/${name}.ts`, `packages/core/src/chains/${name}.ts`],
     whole: false,
   })),
   { mirror: "src/lebroker/core/chains/enums.ts", source: "packages/core/src/chains/enums.ts", whole: false },
   { mirror: "src/lebroker/core/enums.ts", source: ["packages/core/src/enums.ts", "apps/web/src/domain/core/enums.ts"], whole: false },
   {
     mirror: "src/lebroker/accounts/enums.ts",
-    source: ["packages/accounts/src/enums.ts", "apps/web/src/accounts/enums.ts"],
+    // The grants' enums now come from the service's generated types.
+    source: ["packages/accounts/src/enums.ts", "apps/web/src/accounts/enums.ts", "apps/web/src/api/generated/enums.ts"],
     whole: false,
   },
   { mirror: "src/lebroker/accounts/types.ts", source: "apps/web/src/accounts/types.ts", whole: false },
@@ -111,7 +112,8 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   { mirror: "src/lebroker/venues/polymarket/constants.ts", source: VENUE("polymarket/constants.ts"), whole: false },
   ...["depositWallet", "enums", "signing", "types"].map(name => ({
     mirror: `src/lebroker/venues/polymarket/${name}.ts`,
-    source: VENUE(`polymarket/${name}.ts`),
+    // Main's Deposit Wallet batch now lives with the allowlist's test builders.
+    source: [...VENUE(`polymarket/${name}.ts`), `${SIGNABLE}/testing/builders.ts`, `${SIGNABLE}/testing/types.ts`],
     whole: false,
   })),
   ...["constants", "enums"].map(name => ({
@@ -124,7 +126,6 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
     source: "packages/signer/src/depositAddresses/constants.ts",
     whole: true,
   },
-  { mirror: "src/lebroker/web/types.ts", source: "apps/web/src/types.ts", whole: false },
   { mirror: "src/lebroker/web/enums.ts", source: "apps/web/src/enums.ts", whole: false },
   ...["constants", "schema"].map(name => ({
     mirror: `src/lebroker/web/config/runtime/${name}.ts`,

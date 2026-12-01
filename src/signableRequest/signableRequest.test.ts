@@ -39,6 +39,7 @@ import {
   GMX_APPROVAL_PRIMARY_TYPE,
   GMX_APPROVAL_TYPES,
   GMX_NO_INTEGRATION,
+  GMX_NO_SIGNATURE_WRAPPER,
   GMX_PERMIT_DOMAIN,
   GMX_PERMIT_PRIMARY_TYPE,
   GMX_PERMIT_TYPES,
@@ -170,6 +171,7 @@ function gmxApproval({ days = 90, orders = 18_000, subaccount = AGENT }: GmxAppr
       types: GMX_APPROVAL_TYPES,
       primaryType: GMX_APPROVAL_PRIMARY_TYPE,
       message: {
+        account: MAIN,
         subaccount,
         shouldAdd: true,
         expiresAt: seconds,
@@ -179,6 +181,8 @@ function gmxApproval({ days = 90, orders = 18_000, subaccount = AGENT }: GmxAppr
         desChainId: "42161",
         deadline: seconds,
         integrationId: GMX_NO_INTEGRATION,
+        revocationCounter: "0",
+        eip6492SignatureWrapperHash: GMX_NO_SIGNATURE_WRAPPER,
       },
     },
     gmxSubaccountApproval: { subaccount, expiresAt: Math.floor(expiresAt / 1000) * 1000, maxAllowedCount: orders, chainId: 42161 },
@@ -646,8 +650,22 @@ describe("a venue's setup", () => {
     expect(gmx(changed({ integrationId: `0x${"1".repeat(64)}` }))).toBe(SignableRefusal.UNKNOWN_SHAPE)
     expect(gmx(changed({ desChainId: "1" }))).toBe(SignableRefusal.UNKNOWN_CHAIN)
     expect(gmx(changed({ deadline: String(Number(message.deadline) + 1) }))).toBe(SignableRefusal.TOO_LONG)
-    const domain = { ...asked.typedData.domain, verifyingContract: "0x5503b99308dB6923758F9A22d118207D633c4e87" as const }
-    expect(gmx({ ...asked, typedData: { ...asked.typedData, domain } })).toBe(SignableRefusal.UNKNOWN_SHAPE)
+    expect(gmx(changed({ account: STRANGER }))).toBe(SignableRefusal.OTHER_MAIN)
+    expect(gmx(changed({ eip6492SignatureWrapperHash: `0x${"1".repeat(64)}` }))).toBe(SignableRefusal.UNKNOWN_SHAPE)
+    expect(gmx(changed({ revocationCounter: "-1" }))).toBe(SignableRefusal.UNKNOWN_SHAPE)
+    // GMX's earlier routers, which GMX no longer authorizes: its 2.2 subaccount router and its own router.
+    for (const router of ["0xfD0596f708d9D950E0eF7b5d191e5F8e55b8a67f", "0x5503b99308dB6923758F9A22d118207D633c4e87"] as const) {
+      const domain = { ...asked.typedData.domain, verifyingContract: router }
+      expect(gmx({ ...asked, typedData: { ...asked.typedData, domain } })).toBe(SignableRefusal.UNKNOWN_SHAPE)
+    }
+    // GMX's 2.2 approval, without the account, its revocation count and its wrapper hash.
+    const earlierTypes = {
+      [GMX_APPROVAL_PRIMARY_TYPE]: GMX_APPROVAL_TYPES[GMX_APPROVAL_PRIMARY_TYPE].filter(
+        field => !["account", "revocationCounter", "eip6492SignatureWrapperHash"].includes(field.name),
+      ),
+    }
+    const earlier = requestOf({ venue: VenueId.GMX, ...asked, typedData: { ...asked.typedData, types: earlierTypes } })
+    expect(refusalOf(earlier)).toBe(SignableRefusal.UNKNOWN_SHAPE)
     const facts = asked.gmxSubaccountApproval
     expect(gmx({ ...asked, gmxSubaccountApproval: { ...facts, maxAllowedCount: 100 } })).toBe(SignableRefusal.OTHER_TERMS)
     expect(gmx({ ...asked, gmxSubaccountApproval: { ...facts, subaccount: STRANGER } })).toBe(SignableRefusal.OTHER_TERMS)
@@ -880,6 +898,18 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
     }
   }
 
+  test("signs the proof of Main's account and the key's registration the withdrawal asks first, as the service asks them", () => {
+    const asked = { kind: SignatureRequestKind.WITHDRAWAL, venue: VenueId.LIGHTER }
+    expect(signableRequest(requestOf({ ...asked, typedData: lighterProof() })).ok).toBe(true)
+    expect(refusalOf(requestOf({ ...asked, typedData: lighterProof({ owner: "user-2" }) }))).toBe(SignableRefusal.OTHER_MAIN)
+    expect(signableRequest(requestOf({ ...asked, message: registrationMessage({ accountIndex: 42, apiKeyIndex: 201 }) })).ok).toBe(true)
+    expect(refusalOf(requestOf({ ...asked, message: registrationMessage({ accountIndex: 42, apiKeyIndex: 254 }) }))).toBe(
+      SignableRefusal.NOT_LEBROKER_KEY,
+    )
+    // The withdrawal itself names the venue it pays: one that names none is no fast withdrawal.
+    expect(refusalOf(fast({ depositVenue: null }))).toBe(SignableRefusal.OPAQUE)
+  })
+
   test("refuses another pool, another memo, the request's address alone, another venue, another account than Main's", () => {
     expect(refusalOf(fast({ message: fastText({ to: 731 }) }))).toBe(SignableRefusal.NOT_FAST_WITHDRAW_POOL)
     expect(refusalOf(fast({ message: fastText({ memo: `${STRANGER.slice(2).toLowerCase()}${"00".repeat(12)}` }) }))).toBe(
@@ -981,6 +1011,8 @@ describe("Main's Polymarket bridge withdrawal straight into its own Bybit, from 
     expect(refusalOf(perpsToWallet({ amount: 0n }))).toBe(SignableRefusal.UNKNOWN_SHAPE)
     expect(refusalOf(perpsToWallet({ ts: BigInt(ASKED_AT / 1000 + 30 * 24 * 3600) }))).toBe(SignableRefusal.TOO_LONG)
     expect(refusalOf(perpsToWallet({ depositVenue: VenueId.LIGHTER }))).toBe(SignableRefusal.DEPOSIT_VENUE)
+    // The service names the venue the bridge pays next: a withdrawal that names none is no step of that payment.
+    expect(refusalOf(perpsToWallet({ depositVenue: null }))).toBe(SignableRefusal.UNKNOWN_VENUE)
   })
 })
 

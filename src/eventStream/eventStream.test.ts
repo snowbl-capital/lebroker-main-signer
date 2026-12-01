@@ -30,4 +30,29 @@ describe("readEvents", () => {
     })
     expect(names).toEqual(["signature-requests", "market", "message"])
   })
+
+  test("ends when its signal aborts, and cancels the stream", async () => {
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      start: controller => {
+        controller.enqueue(new TextEncoder().encode("event: signature-requests\ndata: {}\n\n"))
+      },
+      cancel: () => {
+        cancelled = true
+      },
+    })
+    const stop = new AbortController()
+    const names: string[] = []
+    const reading = readEvents({
+      body,
+      signal: stop.signal,
+      onEvent: name => {
+        names.push(name)
+        stop.abort()
+      },
+    })
+    await reading
+    expect(names).toEqual(["signature-requests"])
+    expect(cancelled).toBe(true)
+  })
 })

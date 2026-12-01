@@ -1,4 +1,5 @@
 import { VenueId } from "../lebroker/core/model"
+import { HttpStatus } from "./enums"
 
 /** The event the service pushes when one of the user's signature requests is asked or settled (D37). */
 const SIGNATURE_REQUESTS_EVENT = "signature-requests"
@@ -14,13 +15,39 @@ const STREAM_RETRY_FIRST_MS = 1_000
 const STREAM_RETRY_MAX_MS = 30_000
 
 /**
- * A signature the service couldn't send on (it didn't answer, or its venue failed: 5xx) is sent again on the next
- * passes, this many times in all. A refusal of the signature itself (4xx) is final: the request stays for the browser.
+ * A signature the service couldn't take for now (it didn't answer, its venue failed: 5xx, it's rate limited: 429, or the
+ * session lapsed again: 401) is sent again on the next passes, a pass every few seconds meanwhile, this many times in
+ * all. Any other refusal of the signature itself (4xx) is final: the request is declined, for the browser, its reason
+ * said.
  */
 const MAX_SEND_ATTEMPTS = 3
 
-/** The status from which a refusal is the service's or its venue's trouble, not the signature's. */
-const SERVER_ERROR_STATUS = 500
+/**
+ * The first wait after lebroker rate limits this signer (429), in ms: a signature it refused so is sent again no sooner,
+ * and every pass waits as long, doubled at each pass in a row it rate limits, up to the most.
+ */
+const RATE_LIMIT_BACKOFF_MS = 10_000
+const RATE_LIMIT_BACKOFF_MAX_MS = 120_000
+
+/**
+ * The refusals of a signature that say the request is gone or already settled: not found, conflict, or refused by its
+ * venue (422 `REFUSED`, which settles it as failed). Nothing is left to decline. Any other refusal of a signature
+ * declines the request, its reason said, for the browser.
+ */
+const SETTLED_STATUSES: ReadonlySet<number> = new Set([HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.UNPROCESSABLE])
+
+/**
+ * How many passes in a row may fail to read what deciding needs (the requests, the accounts, the deployment, the
+ * address book a request waits on, a request too unreadable to decline, or a decline lebroker didn't take) before the
+ * signer lets its event stream go: lebroker then no longer counts it as connected, and the user's pages offer the
+ * requests in the browser at once (a change of the signer's presence reaches the pages only, not Main's channels). With
+ * a pass every few seconds while a read fails (`POLL_MS`), the stream goes after about ten seconds of failures, past a
+ * single failed read. It's opened again once a pass reads, after the stream's own backoff.
+ */
+const MAX_BLIND_PASSES = 3
+
+/** The kind a log line names for a request whose kind doesn't read. */
+const UNKNOWN_KIND = "unknown"
 
 /** The longest refusal lebroker takes, in characters: the rest of a longer one is cut. */
 const MAX_DECLINE_REASON = 300
@@ -60,12 +87,16 @@ export {
   LIGHTER_ACCOUNTS_CACHE_MS,
   LIGHTER_ACCOUNTS_PAUSE_MS,
   LIGHTER_READS,
+  MAX_BLIND_PASSES,
   MAX_DECLINE_REASON,
   MAX_SEND_ATTEMPTS,
   POLL_MS,
+  RATE_LIMIT_BACKOFF_MAX_MS,
+  RATE_LIMIT_BACKOFF_MS,
   SAFETY_POLL_MS,
-  SERVER_ERROR_STATUS,
+  SETTLED_STATUSES,
   SIGNATURE_REQUESTS_EVENT,
   STREAM_RETRY_FIRST_MS,
   STREAM_RETRY_MAX_MS,
+  UNKNOWN_KIND,
 }

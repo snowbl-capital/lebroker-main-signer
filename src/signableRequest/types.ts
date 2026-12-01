@@ -385,7 +385,7 @@ type PerpsToWalletProps = {
   fee?: bigint
   amount?: bigint
   ts?: bigint
-  depositVenue?: VenueId
+  depositVenue?: VenueId | null
 }
 
 type IntoLighterProps = {

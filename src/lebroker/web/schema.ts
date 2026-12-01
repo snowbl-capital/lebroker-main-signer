@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { AccountKind, AccountState, UserAccess, WalletKind, grantPolicies } from "../accounts/model"
+import { AccountKind, AccountState, UserAccess, WalletKind } from "../accounts/model"
 
 /** Who signed in to the hosted service: their id, Main's address, their wallet's kind and their access. */
 const sessionUser = z.object({
@@ -20,8 +20,12 @@ const accountView = z.object({
   active: z.boolean(),
 })
 
-/** What a grantee may do on a sub-account shared with them, feature by feature. */
-const sharedAccess = z.object({ ownerAddress: z.string(), policies: grantPolicies })
+/**
+ * What a grantee may do on a sub-account shared with them, feature by feature. This signer never reads the features
+ * (a grant is its grantor's word alone, and a send to a shared sub-account needs Main's address book), so a feature or
+ * an access lebroker adds never hides the account: they're read as given, unchecked (`grantPolicies` is the web's).
+ */
+const sharedAccess = z.object({ ownerAddress: z.string(), policies: z.record(z.string(), z.unknown()) })
 
 /** A sub-account another user shares with this one: its owner's Main, and what this user may do there. */
 const sharedAccountView = accountView.extend({

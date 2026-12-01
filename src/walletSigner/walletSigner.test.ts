@@ -7,6 +7,7 @@ import { getAddress, recoverTypedDataAddress, type Address } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { openAddressBookRecord } from "../addressBookRecord/addressBookRecord"
 import { createApiClient } from "../api/api"
+import { ApiErrorText } from "../api/enums"
 import { LogEvent, SessionStage, StreamStage } from "../log/enums"
 import { addressBookMessage } from "../lebroker/accounts/addressBookMessage/addressBookMessage"
 import {
@@ -26,6 +27,7 @@ import { BybitDepositState } from "../lebroker/web/hooks/bybitKey/useBybitKeyQue
 import { SignableRefusal, SignSummaryText } from "../signableRequest/enums"
 import { hyperliquidCctpSendRequest, hyperliquidWithdrawRequest } from "../signableRequest/testing/builders/builders"
 import { AsterAgentKind, HYPERLIQUID_CCTP_DOMAINS } from "../lebroker/venues/model"
+import { FAKE_FUTURE_KIND } from "../testing/fakeApi/constants"
 import { createFakeApi } from "../testing/fakeApi/fakeApi"
 import type { FakeApi } from "../testing/fakeApi/types"
 import {
@@ -40,8 +42,15 @@ import {
 } from "../testing/fixtures/fixtures"
 import type { ApproveProps, SetUpProps } from "../testing/fixtures/types"
 import { WalletKey } from "../wallets/wallets"
-import { DEPOSIT_ADDRESS_CACHE_MS, DEPOSIT_ADDRESS_PAUSE_MS } from "./constants"
-import { FailedStep, ReadSubject, SignerRefusal } from "./enums"
+import {
+  DEPOSIT_ADDRESS_CACHE_MS,
+  DEPOSIT_ADDRESS_PAUSE_MS,
+  MAX_BLIND_PASSES,
+  MAX_SEND_ATTEMPTS,
+  RATE_LIMIT_BACKOFF_MAX_MS,
+  RATE_LIMIT_BACKOFF_MS,
+} from "./constants"
+import { FailedStep, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
 import { createWalletSigner } from "./walletSigner"
 
 const AGENT = privateKeyToAccount(generatePrivateKey()).address
@@ -226,7 +235,7 @@ describe("a waiting request", () => {
     expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["req-6"])
 
     ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-7", accountId: ctx.mainId, agent: AGENT }) })
-    ctx.api.failNextSign({ status: 422, error: "Hyperliquid refused the approval" })
+    ctx.api.failNextSign({ status: 400, error: "This signature isn't Main's" })
     await ctx.signer.pass()
     await ctx.signer.pass()
     expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-7/sign")).toHaveLength(1)
@@ -235,7 +244,128 @@ describe("a waiting request", () => {
         .read()
         .filter(line => line.event === LogEvent.FAILED)
         .at(-1),
-    ).toMatchObject({ status: 422, retry: false })
+    ).toMatchObject({ status: 400, retry: false })
+    // Refused, it's the browser's: declined once, in lebroker's words, rather than left silent.
+    expect(ctx.api.declines).toEqual([{ requestId: "req-7", reason: `${SignerRefusal.SEND_REFUSED} This signature isn't Main's` }])
+  })
+
+  test("refused when sent as gone, settled meanwhile, or refused by its venue (404, 409, 422), is left alone: nothing to decline", async () => {
+    for (const status of [404, 409, 422]) {
+      const ctx = await setUp({ userId: `user-${String(status)}` })
+      const id = `req-14-${String(status)}`
+      ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id, accountId: ctx.mainId, agent: AGENT }) })
+      ctx.api.failNextSign({ status, error: "Hyperliquid refused the approval" })
+      await ctx.signer.pass()
+      await ctx.signer.pass()
+      expect(ctx.api.calls.filter(call => call === `POST /api/v1/signature-requests/${id}/sign`)).toHaveLength(1)
+      expect(ctx.api.declines).toEqual([])
+    }
+  })
+
+  test("rate limited (429), is sent again only after a wait, then signed", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-18", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failNextSign({ status: 429, error: "Too many requests" })
+    await ctx.signer.pass()
+    await ctx.signer.pass()
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-18/sign")).toHaveLength(1)
+    expect(ctx.logs.read().find(line => line.event === LogEvent.FAILED)).toMatchObject({ step: FailedStep.SEND, status: 429, retry: true })
+    clock += RATE_LIMIT_BACKOFF_MS
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["req-18"])
+    expect(ctx.api.declines).toEqual([])
+  })
+
+  test("rate limited (429) time and again, is declined once given up, and a decline rate limited too is sent again after the wait", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-21", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failNextSign({ status: 429, error: "Too many requests", times: MAX_SEND_ATTEMPTS })
+    ctx.api.failNextDeclines({ status: 429, error: "Too many requests" })
+    for (let attempt = 0; attempt < MAX_SEND_ATTEMPTS; attempt += 1) {
+      await ctx.signer.pass()
+      clock += RATE_LIMIT_BACKOFF_MAX_MS
+    }
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-21/sign")).toHaveLength(MAX_SEND_ATTEMPTS)
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-21/decline")).toHaveLength(1)
+    expect(ctx.api.declines).toEqual([])
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([{ requestId: "req-21", reason: `${SignerRefusal.SEND_REFUSED} Too many requests` }])
+  })
+
+  test("refused for a lapsed session time and again (401) with the stream up, counts blind: the stream goes, and the signature is tried again", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-22", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failNextSign({ status: 401, error: "Sign in first", times: 2 * MAX_SEND_ATTEMPTS })
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    for (let pass = 0; pass < MAX_SEND_ATTEMPTS + MAX_BLIND_PASSES; pass += 1) {
+      await ctx.signer.pass()
+    }
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.RELEASED })
+    expect(ctx.api.declines).toEqual([])
+    // Let go, the signer holds it no longer: the next pass signs it.
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["req-22"])
+    await ctx.signer.stop()
+  })
+
+  test("refused for a lapsed session time and again (401), is neither given up nor declined: tried again on the next stream", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-19", accountId: ctx.mainId, agent: AGENT }) })
+    // Each attempt signs in again once, and is refused twice.
+    ctx.api.failNextSign({ status: 401, error: "Sign in first", times: 2 * MAX_SEND_ATTEMPTS })
+    for (let attempt = 0; attempt <= MAX_SEND_ATTEMPTS; attempt += 1) {
+      await ctx.signer.pass()
+    }
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-19/sign")).toHaveLength(2 * MAX_SEND_ATTEMPTS)
+    expect(ctx.api.submissions).toEqual([])
+    expect(ctx.api.declines).toEqual([])
+    ctx.signer.start()
+    await ctx.api.submitted({ requestId: "req-19" })
+    await ctx.signer.stop()
+  })
+
+  test("waiting to be sent again, is sent on the next poll, a few seconds on, though the stream is up", async () => {
+    const ctx = await setUp()
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    await ctx.signer.pass()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-20", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failNextSign({ status: 502, error: "Hyperliquid didn't answer" })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toEqual([])
+    // Not a minute on: the poll every few seconds sends it again.
+    ctx.timers.tick()
+    await ctx.api.submitted({ requestId: "req-20" })
+    await ctx.signer.stop()
+  })
+
+  test("failing to be sent time and again (5xx), is declined once given up, in lebroker's words", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-15", accountId: ctx.mainId, agent: AGENT }) })
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      ctx.api.failNextSign({ status: 502, error: "Hyperliquid didn't answer" })
+      await ctx.signer.pass()
+    }
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toHaveLength(0)
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-15/sign")).toHaveLength(3)
+    expect(ctx.api.declines).toEqual([{ requestId: "req-15", reason: `${SignerRefusal.SEND_REFUSED} Hyperliquid didn't answer` }])
+  })
+
+  test("signed, is logged signed though the service answers in a shape this signer doesn't read; a decline too", async () => {
+    const ctx = await setUp()
+    ctx.api.answerOddly({ odd: true })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-16", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.addRequest({ userId: ctx.user.id, request: transferRequest({ id: "req-17", accountId: ctx.mainId, destination: STRANGER }) })
+    await ctx.signer.pass()
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["req-16"])
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SIGNED)).toHaveLength(1)
+    expect(ctx.api.declines.map(own => own.requestId)).toEqual(["req-17"])
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.FAILED)).toEqual([])
   })
 })
 
@@ -735,6 +865,11 @@ describe("Main's withdrawal straight into its own Lighter, which opens it (D56)"
       await ctx.signer.pass()
       expect(ctx.api.submissions).toHaveLength(0)
       expect(ctx.api.declines).toEqual([{ requestId: id, reason: SignableRefusal.DEPOSIT_UNREAD }])
+      // Logged, in the read's own words, never swallowed.
+      const failed = ctx.logs.read().filter(line => line.event === LogEvent.READ_FAILED)
+      expect(failed).toHaveLength(1)
+      expect(failed[0]).toMatchObject({ subject: ReadSubject.DEPOSIT_ADDRESS, requestId: id })
+      expect(typeof failed[0]?.error).toBe("string")
       // The next wallet's client takes the runtime's fetch, not this read's.
       fetched.mockRestore()
     }
@@ -865,6 +1000,10 @@ describe("Main's Lighter transfer to its own sub-account, its accounts read from
     await ctx.signer.pass()
     expect(ctx.api.submissions).toHaveLength(0)
     expect(ctx.api.declines).toEqual([{ requestId: "lt-3", reason: SignableRefusal.LIGHTER_ACCOUNTS_UNREAD }])
+    const failed = ctx.logs.read().filter(line => line.event === LogEvent.READ_FAILED)
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({ subject: ReadSubject.LIGHTER_ACCOUNTS, requestId: "lt-3" })
+    expect(typeof failed[0]?.error).toBe("string")
   })
 })
 
@@ -1041,5 +1180,279 @@ describe("the logs", () => {
       expect(text).not.toContain(submission.signature.slice(2).toLowerCase())
     }
     expect(ctx.api.submissions).toHaveLength(1)
+  })
+})
+
+/** Waits until `check` holds, a while at most: for what the service sees once a connection closes. */
+async function eventually(check: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 200 && !check(); tries += 1) {
+    await Bun.sleep(10)
+  }
+  expect(check()).toBe(true)
+}
+
+describe("what this signer doesn't read", () => {
+  test("a request of a kind lebroker added since is never signed, declined with the fields that didn't read, and the rest is signed", async () => {
+    const ctx = await setUp()
+    ctx.api.addRawRequest({
+      userId: ctx.user.id,
+      item: { ...approvalRequest({ id: "odd-1", accountId: ctx.mainId, agent: AGENT }), kind: FAKE_FUTURE_KIND },
+    })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "odd-2", accountId: ctx.mainId, agent: AGENT }) })
+    await ctx.signer.pass()
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["odd-2"])
+    expect(ctx.api.declines).toEqual([{ requestId: "odd-1", reason: `${SignerRefusal.UNREADABLE} kind:invalid_value` }])
+    const unread = ctx.logs.read().filter(line => line.event === LogEvent.UNREADABLE)
+    expect(unread).toHaveLength(1)
+    expect(unread[0]).toMatchObject({
+      requestId: "odd-1",
+      kind: FAKE_FUTURE_KIND,
+      subject: ReadSubject.REQUESTS,
+      issues: "kind:invalid_value",
+    })
+  })
+
+  test("a request too unreadable to name is logged once, by paths and codes only, and holds nothing else back", async () => {
+    const ctx = await setUp()
+    const value = "0x5ec2e7000000000000000000000000000000000000000000000000000000beef"
+    ctx.api.addRawRequest({ userId: ctx.user.id, item: { id: 7, payload: value } })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "odd-3", accountId: ctx.mainId, agent: AGENT }) })
+    await ctx.signer.pass()
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["odd-3"])
+    expect(ctx.api.declines).toEqual([])
+    const unread = ctx.logs.read().filter(line => line.event === LogEvent.UNREADABLE)
+    expect(unread).toHaveLength(1)
+    expect(unread[0]).toMatchObject({ subject: ReadSubject.REQUESTS })
+    expect(String(unread[0]?.issues)).toContain("id:invalid_type")
+    expect(ctx.logs.lines.join("\n")).not.toContain("5ec2e7")
+  })
+
+  test("a request that doesn't read, put off by the user or expired, is left alone", async () => {
+    const ctx = await setUp()
+    const asked = approvalRequest({ id: "odd-4", accountId: ctx.mainId, agent: AGENT })
+    ctx.api.addRawRequest({ userId: ctx.user.id, item: { ...asked, kind: FAKE_FUTURE_KIND, state: SignatureRequestState.DEFERRED } })
+    ctx.api.addRawRequest({
+      userId: ctx.user.id,
+      item: { ...asked, id: "odd-5", kind: FAKE_FUTURE_KIND, expiresAt: new Date(Date.now() - 1000).toISOString() },
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([])
+  })
+
+  test("an account of a shape this signer doesn't read is no destination, the rest read, and a grant's new feature hides nothing", async () => {
+    const ctx = await setUp({ shared: true })
+    const oddSub = privateKeyToAccount(generatePrivateKey()).address
+    const sharedTwo = privateKeyToAccount(generatePrivateKey()).address
+    await approve({ ctx, recipients: [SUB, SHARED_SUB, oddSub, sharedTwo] })
+    ctx.api.addRawAccount({
+      userId: ctx.user.id,
+      item: { id: "odd-sub", name: "Sub-account 2", kind: AccountKind.SUB, slot: 2, address: oddSub, state: "closing", active: false },
+    })
+    const listed = ctx.user.shared?.[0]
+    if (listed === undefined) {
+      throw new Error("a shared sub-account expected")
+    }
+    ctx.api.addRawAccount({
+      userId: ctx.user.id,
+      shared: true,
+      item: { ...listed, id: "shared-2", address: sharedTwo, policies: { ...listed.policies, futureFeature: "admin" } },
+    })
+    for (const [id, destination] of [
+      ["acc-1", SUB],
+      ["acc-2", oddSub],
+      ["acc-3", sharedTwo],
+    ] as const) {
+      ctx.api.addRequest({ userId: ctx.user.id, request: transferRequest({ id, accountId: ctx.mainId, destination }) })
+    }
+    await ctx.signer.pass()
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["acc-1", "acc-3"])
+    expect(ctx.api.declines).toEqual([{ requestId: "acc-2", reason: SignableRefusal.NOT_YOUR_ACCOUNT }])
+    const unread = ctx.logs.read().filter(line => line.event === LogEvent.UNREADABLE)
+    expect(unread).toHaveLength(1)
+    expect(unread[0]).toMatchObject({
+      subject: ReadSubject.ACCOUNTS,
+      list: "accounts",
+      accountId: "odd-sub",
+      issues: "state:invalid_value",
+    })
+  })
+
+  test("with Main's own account unread, nothing is signed nor declined, and it's logged", async () => {
+    const ctx = await setUp()
+    const main = ctx.user.accounts.shift()
+    ctx.api.addRawAccount({ userId: ctx.user.id, item: { ...main, state: "migrating" } })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "odd-6", accountId: ctx.mainId, agent: AGENT }) })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toEqual([])
+    expect(ctx.api.declines).toEqual([])
+    expect(ctx.logs.read().find(line => line.event === LogEvent.READ_FAILED)).toMatchObject({
+      subject: ReadSubject.ACCOUNTS,
+      error: ReadFailure.NO_MAIN,
+    })
+  })
+
+  test("an address-book entry's fields besides its message and signature are never read: new ones hide nothing", async () => {
+    const ctx = await setUp()
+    const message = addressBookMessage({
+      statement: AddressBookStatement.APPROVE,
+      deployment: ctx.deployment,
+      main: ctx.wallet.info.address,
+      recipients: [{ address: SUB, label: "Sub-account 1" }],
+      at: Date.now(),
+    })
+    const signature = await privateKeyToAccount(ctx.key).signMessage({ message })
+    ctx.api.addRawEntry({
+      userId: ctx.user.id,
+      item: { id: "entry-x", statement: "future-statement", deployment: 42, message, signature, recipients: "changed", added: true },
+    })
+    ctx.api.addRequest({ userId: ctx.user.id, request: transferRequest({ id: "odd-7", accountId: ctx.mainId, destination: SUB }) })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["odd-7"])
+  })
+
+  test("an address-book entry without its signature makes the whole book unread: nothing it approves is signed nor declined", async () => {
+    const ctx = await setUp()
+    await approve({ ctx, recipients: [SUB] })
+    ctx.api.addRawEntry({ userId: ctx.user.id, item: { id: "entry-y", message: "lebroker address book" } })
+    ctx.api.addRequest({ userId: ctx.user.id, request: transferRequest({ id: "odd-8", accountId: ctx.mainId, destination: SUB }) })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toEqual([])
+    expect(ctx.api.declines).toEqual([])
+    // Where it didn't read, by path and code alone.
+    expect(ctx.logs.read().find(line => line.event === LogEvent.READ_FAILED)).toMatchObject({
+      subject: ReadSubject.ADDRESS_BOOK,
+      error: `${ApiErrorText.UNEXPECTED}: entries.1.signature:invalid_type`,
+    })
+  })
+})
+
+describe("passes that can't read what deciding needs", () => {
+  test("let the stream go after a few in a row, so lebroker no longer counts the signer connected; it opens again once a pass reads", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "blind-1", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failAccounts({ failing: true })
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    expect(ctx.api.connected({ userId: ctx.user.id })).toBe(true)
+    for (let blind = 0; blind < MAX_BLIND_PASSES; blind += 1) {
+      await ctx.signer.pass()
+    }
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.RELEASED })
+    await eventually(() => !ctx.api.connected({ userId: ctx.user.id }))
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.STREAM && line.stage === StreamStage.DROPPED)).toEqual([])
+    expect(ctx.api.declines).toEqual([])
+    expect(ctx.api.submissions).toEqual([])
+
+    // Still blind: the stream stays closed, whatever its backoff says.
+    ctx.timers.wake()
+    ctx.timers.tick()
+    await ctx.signer.pass()
+    ctx.timers.wake()
+    expect(ctx.api.connected({ userId: ctx.user.id })).toBe(false)
+
+    // A pass that reads: the request is signed, and the stream opens again after its backoff.
+    ctx.api.failAccounts({ failing: false })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["blind-1"])
+    await eventually(() => {
+      ctx.timers.wake()
+      return ctx.api.connected({ userId: ctx.user.id })
+    })
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.STREAM && line.stage === StreamStage.CONNECTED)).toHaveLength(2)
+    await ctx.signer.stop()
+  })
+
+  test("a single failed read keeps the stream", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "blind-2", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    await ctx.signer.pass()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "blind-3", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failAccounts({ failing: true })
+    await ctx.signer.pass()
+    ctx.api.failAccounts({ failing: false })
+    for (let read = 0; read < MAX_BLIND_PASSES; read += 1) {
+      await ctx.signer.pass()
+    }
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["blind-2", "blind-3"])
+    expect(ctx.logs.read().filter(line => line.stage === StreamStage.RELEASED)).toEqual([])
+    expect(ctx.api.connected({ userId: ctx.user.id })).toBe(true)
+    await ctx.signer.stop()
+  })
+})
+
+describe("declines lebroker doesn't take", () => {
+  test("are told again on the next pass, and, refused as not the Main signer's (403) pass after pass, let the stream go", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: transferRequest({ id: "dec-1", accountId: ctx.mainId, destination: STRANGER }) })
+    ctx.api.failNextDeclines({ status: 403, error: "Only your Main signer reports a request it won't sign", times: 100 })
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    for (let blind = 0; blind < MAX_BLIND_PASSES + 1; blind += 1) {
+      await ctx.signer.pass()
+    }
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.RELEASED })
+    await eventually(() => !ctx.api.connected({ userId: ctx.user.id }))
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/dec-1/decline").length).toBeGreaterThan(MAX_BLIND_PASSES)
+    await ctx.signer.stop()
+  })
+
+  test("failing once (5xx), are told again on the next pass, and the stream holds", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: transferRequest({ id: "dec-2", accountId: ctx.mainId, destination: STRANGER }) })
+    ctx.api.failNextDeclines({ status: 503, error: "The service is busy" })
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([])
+    await ctx.signer.pass()
+    expect(ctx.api.declines.map(own => own.requestId)).toEqual(["dec-2"])
+    await ctx.signer.pass()
+    expect(ctx.api.declines.map(own => own.requestId)).toEqual(["dec-2"])
+  })
+})
+
+describe("lebroker's rate limit", () => {
+  test("a read refused 429 makes the next passes wait, longer at each in a row, then they read again", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "rate-1", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failAccounts({ failing: true, status: 429 })
+    const reads = () => ctx.api.calls.filter(call => call === "GET /api/v1/accounts").length
+    await ctx.signer.pass()
+    expect(reads()).toBe(1)
+    // Polling every few seconds calls nothing meanwhile.
+    ctx.timers.tick()
+    await ctx.signer.pass()
+    expect(reads()).toBe(1)
+    clock += RATE_LIMIT_BACKOFF_MS
+    await ctx.signer.pass()
+    expect(reads()).toBe(2)
+    // Twice in a row: twice the wait.
+    clock += RATE_LIMIT_BACKOFF_MS
+    await ctx.signer.pass()
+    expect(reads()).toBe(2)
+    clock += RATE_LIMIT_BACKOFF_MS
+    ctx.api.failAccounts({ failing: false })
+    await ctx.signer.pass()
+    expect(reads()).toBe(3)
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["rate-1"])
+  })
+})
+
+describe("a request too unreadable to name", () => {
+  test("put off, so far as its state reads, leaves the pass seeing: the stream holds", async () => {
+    const ctx = await setUp()
+    ctx.api.addRawRequest({ userId: ctx.user.id, item: { state: SignatureRequestState.DEFERRED, payload: "unread" } })
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    for (let pass = 0; pass < MAX_BLIND_PASSES + 1; pass += 1) {
+      await ctx.signer.pass()
+    }
+    expect(ctx.logs.read().filter(line => line.stage === StreamStage.RELEASED)).toEqual([])
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.UNREADABLE)).toEqual([])
+    await ctx.signer.stop()
   })
 })

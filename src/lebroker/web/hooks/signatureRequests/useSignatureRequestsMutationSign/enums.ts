@@ -10,6 +10,10 @@ enum SignRequestError {
   NOT_ATTESTED = "LaMarge's attestation of this request doesn't hold: nothing was signed.",
   /** A take's payment LaMarge sent without its attestation, which both its deployments give every take. */
   UNATTESTED = "LaMarge didn't attest this take: nothing is signed without LaMarge's attestation.",
+  /** The transaction was mined, and the chain refused it. */
+  REVERTED = "Your transaction failed on chain: nothing was moved. Sign it again to retry.",
+  /** The transaction was cancelled or replaced in the wallet before it was mined. */
+  DROPPED = "Your transaction was cancelled or replaced in your wallet: nothing was sent.",
 }
 
 enum SignatureMutationError {
