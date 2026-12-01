@@ -42,7 +42,14 @@ import {
 } from "../testing/fixtures/fixtures"
 import type { ApproveProps, SetUpProps } from "../testing/fixtures/types"
 import { WalletKey } from "../wallets/wallets"
-import { DEPOSIT_ADDRESS_CACHE_MS, DEPOSIT_ADDRESS_PAUSE_MS, MAX_BLIND_PASSES, MAX_SEND_ATTEMPTS, RATE_LIMIT_BACKOFF_MS } from "./constants"
+import {
+  DEPOSIT_ADDRESS_CACHE_MS,
+  DEPOSIT_ADDRESS_PAUSE_MS,
+  MAX_BLIND_PASSES,
+  MAX_SEND_ATTEMPTS,
+  RATE_LIMIT_BACKOFF_MAX_MS,
+  RATE_LIMIT_BACKOFF_MS,
+} from "./constants"
 import { FailedStep, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
 import { createWalletSigner } from "./walletSigner"
 
@@ -268,6 +275,40 @@ describe("a waiting request", () => {
     await ctx.signer.pass()
     expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["req-18"])
     expect(ctx.api.declines).toEqual([])
+  })
+
+  test("rate limited (429) time and again, is declined once given up, and a decline rate limited too is sent again after the wait", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-21", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failNextSign({ status: 429, error: "Too many requests", times: MAX_SEND_ATTEMPTS })
+    ctx.api.failNextDeclines({ status: 429, error: "Too many requests" })
+    for (let attempt = 0; attempt < MAX_SEND_ATTEMPTS; attempt += 1) {
+      await ctx.signer.pass()
+      clock += RATE_LIMIT_BACKOFF_MAX_MS
+    }
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-21/sign")).toHaveLength(MAX_SEND_ATTEMPTS)
+    expect(ctx.api.calls.filter(call => call === "POST /api/v1/signature-requests/req-21/decline")).toHaveLength(1)
+    expect(ctx.api.declines).toEqual([])
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([{ requestId: "req-21", reason: `${SignerRefusal.SEND_REFUSED} Too many requests` }])
+  })
+
+  test("refused for a lapsed session time and again (401) with the stream up, counts blind: the stream goes, and the signature is tried again", async () => {
+    const ctx = await setUp()
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "req-22", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failNextSign({ status: 401, error: "Sign in first", times: 2 * MAX_SEND_ATTEMPTS })
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    for (let pass = 0; pass < MAX_SEND_ATTEMPTS + MAX_BLIND_PASSES; pass += 1) {
+      await ctx.signer.pass()
+    }
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.RELEASED })
+    expect(ctx.api.declines).toEqual([])
+    // Let go, the signer holds it no longer: the next pass signs it.
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["req-22"])
+    await ctx.signer.stop()
   })
 
   test("refused for a lapsed session time and again (401), is neither given up nor declined: tried again on the next stream", async () => {
@@ -1370,5 +1411,48 @@ describe("declines lebroker doesn't take", () => {
     expect(ctx.api.declines.map(own => own.requestId)).toEqual(["dec-2"])
     await ctx.signer.pass()
     expect(ctx.api.declines.map(own => own.requestId)).toEqual(["dec-2"])
+  })
+})
+
+describe("lebroker's rate limit", () => {
+  test("a read refused 429 makes the next passes wait, longer at each in a row, then they read again", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({ userId: ctx.user.id, request: approvalRequest({ id: "rate-1", accountId: ctx.mainId, agent: AGENT }) })
+    ctx.api.failAccounts({ failing: true, status: 429 })
+    const reads = () => ctx.api.calls.filter(call => call === "GET /api/v1/accounts").length
+    await ctx.signer.pass()
+    expect(reads()).toBe(1)
+    // Polling every few seconds calls nothing meanwhile.
+    ctx.timers.tick()
+    await ctx.signer.pass()
+    expect(reads()).toBe(1)
+    clock += RATE_LIMIT_BACKOFF_MS
+    await ctx.signer.pass()
+    expect(reads()).toBe(2)
+    // Twice in a row: twice the wait.
+    clock += RATE_LIMIT_BACKOFF_MS
+    await ctx.signer.pass()
+    expect(reads()).toBe(2)
+    clock += RATE_LIMIT_BACKOFF_MS
+    ctx.api.failAccounts({ failing: false })
+    await ctx.signer.pass()
+    expect(reads()).toBe(3)
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["rate-1"])
+  })
+})
+
+describe("a request too unreadable to name", () => {
+  test("put off, so far as its state reads, leaves the pass seeing: the stream holds", async () => {
+    const ctx = await setUp()
+    ctx.api.addRawRequest({ userId: ctx.user.id, item: { state: SignatureRequestState.DEFERRED, payload: "unread" } })
+    ctx.signer.start()
+    await ctx.logs.waitFor({ event: LogEvent.STREAM, stage: StreamStage.CONNECTED })
+    for (let pass = 0; pass < MAX_BLIND_PASSES + 1; pass += 1) {
+      await ctx.signer.pass()
+    }
+    expect(ctx.logs.read().filter(line => line.stage === StreamStage.RELEASED)).toEqual([])
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.UNREADABLE)).toEqual([])
+    await ctx.signer.stop()
   })
 })

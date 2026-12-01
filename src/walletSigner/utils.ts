@@ -1,4 +1,5 @@
 import { isHex } from "viem"
+import { ApiError } from "../api/errors"
 import { isAddressBookMessage, verifiedAddressBookEntry } from "../lebroker/accounts/addressBookMessage/addressBookMessage"
 import { issuesText } from "../helpers/readItems/readItems"
 import { SignaturePayloadKind, SignatureRequestKind, SignatureRequestState } from "../lebroker/accounts/model"
@@ -17,7 +18,7 @@ import {
   LIGHTER_READS,
   MAX_DECLINE_REASON,
 } from "./constants"
-import { SignerRefusal } from "./enums"
+import { HttpStatus, SignerRefusal } from "./enums"
 import type {
   AsksAddressBookEntryProps,
   CreateDepositAddressReaderProps,
@@ -27,8 +28,10 @@ import type {
   ErrorTextProps,
   KeptReads,
   LighterAccountsReader,
+  StatusOfProps,
   StillWaitsProps,
   Timers,
+  TransientStatusProps,
   UnreadableReasonProps,
   VerifiedEntriesProps,
 } from "./types"
@@ -151,6 +154,19 @@ function asksAddressBookEntry({ request }: AsksAddressBookEntryProps): boolean {
   return request.payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE && isAddressBookMessage({ message: request.payload.message })
 }
 
+/** A call's status, as lebroker answered it; null when nothing answered. */
+function statusOf({ error }: StatusOfProps): number | null {
+  return error instanceof ApiError ? error.status : null
+}
+
+/**
+ * Whether lebroker may take the call later: it didn't answer, failed (5xx), rate limited it (429), or the session
+ * lapsed though it was opened again once (401).
+ */
+function transientStatus({ status }: TransientStatusProps): boolean {
+  return status === null || status >= HttpStatus.SERVER_ERROR || status === HttpStatus.RATE_LIMITED || status === HttpStatus.UNAUTHORIZED
+}
+
 /**
  * Whether a request that didn't read still waits for a signature, so far as its state and expiry read: one whose state
  * doesn't read is taken as waiting, so it's declined rather than left silent; one put off or settled isn't.
@@ -196,7 +212,9 @@ export {
   createLighterAccountsReader,
   errorText,
   runtimeTimers,
+  statusOf,
   stillWaits,
+  transientStatus,
   unreadableReason,
   verifiedEntries,
 }

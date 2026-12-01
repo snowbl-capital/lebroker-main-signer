@@ -43,8 +43,8 @@ type FailAddressBookProps = { failing: boolean }
 
 type RequestIdProps = { requestId: string }
 
-/** Whether a read fails from now on. */
-type FailingProps = { failing: boolean }
+/** Whether a read fails from now on, and with what status: 503 by default. */
+type FailingProps = { failing: boolean; status?: number }
 
 /** Whether the service answers a change with a request of a kind the signer doesn't read, as a newer service may. */
 type AnswerOddlyProps = { odd: boolean }

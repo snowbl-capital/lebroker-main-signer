@@ -81,6 +81,17 @@ type DeclineUnreadableProps = { unreadable: readonly UnreadableRequest[] }
 /** The accounts that didn't read, as the service listed them. */
 type LogUnreadableAccountsProps = { unreadable: readonly UnreadableAccount[] }
 
+type StatusOfProps = { error: unknown }
+
+/** A call's status; null when nothing answered. */
+type TransientStatusProps = { status: number | null }
+
+/** A request whose sending ended, signed, settled or given up: what was kept to send it again goes. */
+type ForgetProps = { id: string }
+
+/** A call that failed: noted when lebroker rate limited it. */
+type NoteRateLimitProps = { error: unknown }
+
 /** Whether a pass was blind, so far as its reads go. */
 type OutcomeOfProps = { blind: boolean }
 
@@ -154,11 +165,15 @@ export type {
   LighterAccountsReader,
   LogReadFailedProps,
   LogUnreadableAccountsProps,
+  ForgetProps,
+  NoteRateLimitProps,
   OnReadFailure,
   OutcomeOfProps,
   ReadFailureProps,
   RequestReadProps,
+  StatusOfProps,
   StillWaitsProps,
+  TransientStatusProps,
   UnreadableReasonProps,
   ErrorTextProps,
   EveryProps,

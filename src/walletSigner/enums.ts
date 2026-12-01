@@ -36,6 +36,24 @@ enum ReadFailure {
 enum PassOutcome {
   READ = "read",
   BLIND = "blind",
+  /** Not run: lebroker rate limited this signer, and the passes wait (`RATE_LIMIT_BACKOFF_MS`). Counts neither way. */
+  WAITED = "waited",
+}
+
+/** The statuses of lebroker's answers this signer acts on. */
+enum HttpStatus {
+  /** The session lapsed, though it was opened again once. */
+  UNAUTHORIZED = 401,
+  /** A decline refused as not the Main signer's (`NOT_MAIN_SIGNER`): lebroker no longer takes this session as its signer's. */
+  FORBIDDEN = 403,
+  NOT_FOUND = 404,
+  CONFLICT = 409,
+  /** A signature its venue refused (`REFUSED`), which settles the request as failed. */
+  UNPROCESSABLE = 422,
+  /** Too many calls: lebroker's rate limit. */
+  RATE_LIMITED = 429,
+  /** From this status on, the service's or its venue's trouble, not the call's. */
+  SERVER_ERROR = 500,
 }
 
 /** Why this signer refuses a request before its allowlist runs. */
@@ -55,4 +73,4 @@ enum SignerRefusal {
   SEND_REFUSED = "lebroker didn't take this signer's signature, so it's yours to sign or not in your browser:",
 }
 
-export { FailedStep, PassOutcome, ReadFailure, ReadSubject, SignerRefusal }
+export { FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerRefusal }

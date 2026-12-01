@@ -93,6 +93,7 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
   let declineFailuresLeft = 0
   let bookFails = false
   let accountsFail = false
+  let accountsFailStatus = 503
   let oddAnswers = false
   // Items of a shape the signer may not read, listed as given: requests, accounts, shared accounts, address-book entries.
   const rawRequests = new Map<string, unknown[]>()
@@ -255,7 +256,7 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
         return json({ body: sessionBody({ user }) })
       case `${HttpMethod.GET} ${ApiRoute.ACCOUNTS}`:
         if (accountsFail) {
-          return json({ body: { error: "The accounts can't be read now" }, status: 503 })
+          return json({ body: { error: "The accounts can't be read now" }, status: accountsFailStatus })
         }
         return json({
           body: {
@@ -356,8 +357,9 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     failAddressBook: ({ failing }) => {
       bookFails = failing
     },
-    failAccounts: ({ failing }) => {
+    failAccounts: ({ failing, status = 503 }) => {
       accountsFail = failing
+      accountsFailStatus = status
     },
     answerOddly: ({ odd }) => {
       oddAnswers = odd

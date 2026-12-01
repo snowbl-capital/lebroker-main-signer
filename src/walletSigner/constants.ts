@@ -1,4 +1,5 @@
 import { VenueId } from "../lebroker/core/model"
+import { HttpStatus } from "./enums"
 
 /** The event the service pushes when one of the user's signature requests is asked or settled (D37). */
 const SIGNATURE_REQUESTS_EVENT = "signature-requests"
@@ -21,30 +22,19 @@ const STREAM_RETRY_MAX_MS = 30_000
  */
 const MAX_SEND_ATTEMPTS = 3
 
-/** Too many calls: the signature is sent again after a wait, doubled at each attempt. */
-const RATE_LIMITED_STATUS = 429
-
-/** The first wait after a 429, in ms. */
+/**
+ * The first wait after lebroker rate limits this signer (429), in ms: a signature it refused so is sent again no sooner,
+ * and every pass waits as long, doubled at each pass in a row it rate limits, up to the most.
+ */
 const RATE_LIMIT_BACKOFF_MS = 10_000
-
-/**
- * The session lapsed though it was opened again once: a signature refused so many times is tried again on the next
- * stream, never given up for good, and a decline is told again on the next pass.
- */
-const UNAUTHORIZED_STATUS = 401
-
-/**
- * A decline refused as not the Main signer's (`NOT_MAIN_SIGNER`): lebroker no longer takes this session as its signer's,
- * so the pass counts as blind, and the decline is told again on the next pass.
- */
-const FORBIDDEN_STATUS = 403
+const RATE_LIMIT_BACKOFF_MAX_MS = 120_000
 
 /**
  * The refusals of a signature that say the request is gone or already settled: not found, conflict, or refused by its
  * venue (422 `REFUSED`, which settles it as failed). Nothing is left to decline. Any other refusal of a signature
  * declines the request, its reason said, for the browser.
  */
-const SETTLED_STATUSES: ReadonlySet<number> = new Set([404, 409, 422])
+const SETTLED_STATUSES: ReadonlySet<number> = new Set([HttpStatus.NOT_FOUND, HttpStatus.CONFLICT, HttpStatus.UNPROCESSABLE])
 
 /**
  * How many passes in a row may fail to read what deciding needs (the requests, the accounts, the deployment, the
@@ -58,9 +48,6 @@ const MAX_BLIND_PASSES = 3
 
 /** The kind a log line names for a request whose kind doesn't read. */
 const UNKNOWN_KIND = "unknown"
-
-/** The status from which a refusal is the service's or its venue's trouble, not the signature's. */
-const SERVER_ERROR_STATUS = 500
 
 /** The longest refusal lebroker takes, in characters: the rest of a longer one is cut. */
 const MAX_DECLINE_REASON = 300
@@ -103,13 +90,10 @@ export {
   MAX_BLIND_PASSES,
   MAX_DECLINE_REASON,
   MAX_SEND_ATTEMPTS,
-  FORBIDDEN_STATUS,
   POLL_MS,
+  RATE_LIMIT_BACKOFF_MAX_MS,
   RATE_LIMIT_BACKOFF_MS,
-  RATE_LIMITED_STATUS,
-  UNAUTHORIZED_STATUS,
   SAFETY_POLL_MS,
-  SERVER_ERROR_STATUS,
   SETTLED_STATUSES,
   SIGNATURE_REQUESTS_EVENT,
   STREAM_RETRY_FIRST_MS,
