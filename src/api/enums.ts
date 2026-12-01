@@ -42,4 +42,12 @@ enum ApiErrorText {
   OTHER_USER = "lebroker's session names another address than this wallet: nothing will be signed on it",
 }
 
-export { ApiErrorText, ApiRoute, HttpMethod, RequestAction }
+/** Which list of the accounts' answer an account is in. */
+enum AccountList {
+  /** The user's own accounts. */
+  OWN = "accounts",
+  /** The sub-accounts other users share with the user. */
+  SHARED = "shared",
+}
+
+export { AccountList, ApiErrorText, ApiRoute, HttpMethod, RequestAction }

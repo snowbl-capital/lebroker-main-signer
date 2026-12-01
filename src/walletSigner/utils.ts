@@ -1,6 +1,7 @@
 import { isHex } from "viem"
 import { isAddressBookMessage, verifiedAddressBookEntry } from "../lebroker/accounts/addressBookMessage/addressBookMessage"
-import { SignaturePayloadKind, SignatureRequestKind } from "../lebroker/accounts/model"
+import { issuesText } from "../helpers/readItems/readItems"
+import { SignaturePayloadKind, SignatureRequestKind, SignatureRequestState } from "../lebroker/accounts/model"
 import { VenueId } from "../lebroker/core/model"
 import { withApiScope } from "../lebroker/web/helpers/fetchApi/fetchApi"
 import { depositAddressOf, lighterAccountsOf } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/utils"
@@ -14,7 +15,9 @@ import {
   LIGHTER_ACCOUNTS_CACHE_MS,
   LIGHTER_ACCOUNTS_PAUSE_MS,
   LIGHTER_READS,
+  MAX_DECLINE_REASON,
 } from "./constants"
+import { SignerRefusal } from "./enums"
 import type {
   AsksAddressBookEntryProps,
   CreateDepositAddressReaderProps,
@@ -24,7 +27,9 @@ import type {
   ErrorTextProps,
   KeptReads,
   LighterAccountsReader,
+  StillWaitsProps,
   Timers,
+  UnreadableReasonProps,
   VerifiedEntriesProps,
 } from "./types"
 
@@ -37,12 +42,12 @@ function errorText({ error }: ErrorTextProps): string {
  * Reads kept a while once they answer, so passes every few seconds don't call a venue each time, and paused a while once
  * one fails (a read hides the venue's status, so a 429 or a 418 is among them): `key` names what's read, `pause` the
  * reads one failure stops. A failed or paused read gives nothing, which the allowlist refuses: nothing is signed. A read
- * that gives nothing isn't kept.
+ * that gives nothing isn't kept. A failure is told to `onFailure`, which logs it: the pause it starts says it once.
  */
 function createKeptReads<T>({ now, keepMs, pauseMs }: CreateKeptReadsProps): KeptReads<T> {
   const answers = new Map<string, { value: T; at: number }>()
   const pausedUntil = new Map<string, number>()
-  return async ({ key, pause, read }) => {
+  return async ({ key, pause, read, onFailure }) => {
     const kept = answers.get(key)
     if (kept !== undefined && now() - kept.at < keepMs) {
       return kept.value
@@ -61,8 +66,9 @@ function createKeptReads<T>({ now, keepMs, pauseMs }: CreateKeptReadsProps): Kep
         answers.set(key, { value, at: now() })
       }
       return value
-    } catch {
+    } catch (error) {
       pausedUntil.set(pause, now() + pauseMs)
+      onFailure({ error })
       return undefined
     }
   }
@@ -78,7 +84,7 @@ function createKeptReads<T>({ now, keepMs, pauseMs }: CreateKeptReadsProps): Kep
  * reads: the venue paid into, whether through the bridge, and whether it's the Perps margin's step to its Deposit
  * Wallet, which reads nothing.
  */
-function createDepositAddressReader({ address, client, now }: CreateDepositAddressReaderProps): DepositAddressReader {
+function createDepositAddressReader({ address, client, now, onFailure }: CreateDepositAddressReaderProps): DepositAddressReader {
   const reads = createKeptReads<ReadDepositAddress>({ now, keepMs: DEPOSIT_ADDRESS_CACHE_MS, pauseMs: DEPOSIT_ADDRESS_PAUSE_MS })
   return ({ request }) => {
     const payload = request.payload
@@ -94,6 +100,7 @@ function createDepositAddressReader({ address, client, now }: CreateDepositAddre
       key,
       pause: key,
       read: () => withApiScope({ scope: { get: client.apiGet }, run: () => depositAddressOf({ request, address }) }),
+      onFailure: ({ error }) => onFailure({ request, error }),
     })
   }
 }
@@ -102,7 +109,7 @@ function createDepositAddressReader({ address, client, now }: CreateDepositAddre
  * The reads of the Lighter accounts a Main's Lighter transfer names, by index, as the web reads them
  * (`lighterAccountsOf`): from Lighter itself, never lebroker. Kept per message, and paused all together once one fails.
  */
-function createLighterAccountsReader({ now }: CreateLighterAccountsReaderProps): LighterAccountsReader {
+function createLighterAccountsReader({ now, onFailure }: CreateLighterAccountsReaderProps): LighterAccountsReader {
   const reads = createKeptReads<ReadonlyMap<number, string>>({
     now,
     keepMs: LIGHTER_ACCOUNTS_CACHE_MS,
@@ -111,7 +118,12 @@ function createLighterAccountsReader({ now }: CreateLighterAccountsReaderProps):
   return ({ request }) => {
     const payload = request.payload
     const key = payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE ? payload.message : ""
-    return reads({ key, pause: LIGHTER_READS, read: () => lighterAccountsOf({ request }) })
+    return reads({
+      key,
+      pause: LIGHTER_READS,
+      read: () => lighterAccountsOf({ request }),
+      onFailure: ({ error }) => onFailure({ request, error }),
+    })
   }
 }
 
@@ -137,6 +149,23 @@ async function verifiedEntries({ entries, main, deployment }: VerifiedEntriesPro
 /** Whether a request asks Main to sign an address-book entry, or a text that carries one: only the user does, in their wallet. */
 function asksAddressBookEntry({ request }: AsksAddressBookEntryProps): boolean {
   return request.payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE && isAddressBookMessage({ message: request.payload.message })
+}
+
+/**
+ * Whether a request that didn't read still waits for a signature, so far as its state and expiry read: one whose state
+ * doesn't read is taken as waiting, so it's declined rather than left silent; one put off or settled isn't.
+ */
+function stillWaits({ request, now }: StillWaitsProps): boolean {
+  if (request.state !== null && request.state !== SignatureRequestState.WAITING) {
+    return false
+  }
+  const expiresAt = request.expiresAt === null ? Number.NaN : Date.parse(request.expiresAt)
+  return !(expiresAt <= now)
+}
+
+/** The reason a request that didn't read is declined with: the fields that didn't, paths and codes only, cut to fit. */
+function unreadableReason({ issues }: UnreadableReasonProps): string {
+  return `${SignerRefusal.UNREADABLE} ${issuesText({ issues })}`.slice(0, MAX_DECLINE_REASON)
 }
 
 const runtimeTimers: Timers = {
@@ -167,5 +196,7 @@ export {
   createLighterAccountsReader,
   errorText,
   runtimeTimers,
+  stillWaits,
+  unreadableReason,
   verifiedEntries,
 }

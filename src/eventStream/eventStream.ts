@@ -13,21 +13,40 @@ function eventName({ block }: EventNameProps): string | null {
 
 /**
  * Reads a server-sent event stream to its end, telling each event's name: the signer only needs to know something
- * changed, and reads the requests again itself. Ends when the stream does, or throws when it breaks.
+ * changed, and reads the requests again itself. Ends when the stream does, or when `signal` aborts (its body then
+ * cancelled), or throws when it breaks.
  */
-async function readEvents({ body, onEvent }: ReadEventsProps): Promise<void> {
+async function readEvents({ body, onEvent, signal }: ReadEventsProps): Promise<void> {
   const decoder = new TextDecoder()
+  const reader = body.getReader()
+  const cancel = () => {
+    reader.cancel().catch(() => undefined)
+  }
+  if (signal?.aborted === true) {
+    cancel()
+    return
+  }
+  signal?.addEventListener("abort", cancel)
   let buffer = ""
-  for await (const chunk of body) {
-    buffer += decoder.decode(chunk, { stream: true })
-    const blocks = buffer.split(EVENT_BLOCK_END)
-    buffer = blocks.pop() ?? ""
-    for (const block of blocks) {
-      const name = eventName({ block })
-      if (name !== null) {
-        onEvent(name)
+  try {
+    for (;;) {
+      const chunk = await reader.read()
+      if (chunk.done) {
+        return
+      }
+      buffer += decoder.decode(chunk.value, { stream: true })
+      const blocks = buffer.split(EVENT_BLOCK_END)
+      buffer = blocks.pop() ?? ""
+      for (const block of blocks) {
+        const name = eventName({ block })
+        if (name !== null) {
+          onEvent(name)
+        }
       }
     }
+  } finally {
+    signal?.removeEventListener("abort", cancel)
+    reader.releaseLock()
   }
 }
 

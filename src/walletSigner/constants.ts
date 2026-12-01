@@ -15,9 +15,28 @@ const STREAM_RETRY_MAX_MS = 30_000
 
 /**
  * A signature the service couldn't send on (it didn't answer, or its venue failed: 5xx) is sent again on the next
- * passes, this many times in all. A refusal of the signature itself (4xx) is final: the request stays for the browser.
+ * passes, this many times in all. A refusal of the signature itself (4xx) is final: the request is declined, for the
+ * browser, its reason said.
  */
 const MAX_SEND_ATTEMPTS = 3
+
+/**
+ * The refusals of a signature that say the request is gone or already settled (not found, conflict): nothing is left
+ * to decline. Any other refusal of a signature declines the request, its reason said, for the browser.
+ */
+const SETTLED_STATUSES: ReadonlySet<number> = new Set([404, 409])
+
+/**
+ * How many passes in a row may fail to read what deciding needs (the requests, the accounts, the deployment, the
+ * address book a request waits on, or a request too unreadable to decline) before the signer lets its event stream go:
+ * lebroker then no longer counts it as connected, tells Main's channels and offers the requests in the browser at
+ * once. With a pass every few seconds while a read fails (`POLL_MS`), the stream goes after about ten seconds of
+ * failures, past a single failed read. It's opened again once a pass reads, after the stream's own backoff.
+ */
+const MAX_BLIND_PASSES = 3
+
+/** The kind a log line names for a request whose kind doesn't read. */
+const UNKNOWN_KIND = "unknown"
 
 /** The status from which a refusal is the service's or its venue's trouble, not the signature's. */
 const SERVER_ERROR_STATUS = 500
@@ -60,12 +79,15 @@ export {
   LIGHTER_ACCOUNTS_CACHE_MS,
   LIGHTER_ACCOUNTS_PAUSE_MS,
   LIGHTER_READS,
+  MAX_BLIND_PASSES,
   MAX_DECLINE_REASON,
   MAX_SEND_ATTEMPTS,
   POLL_MS,
   SAFETY_POLL_MS,
   SERVER_ERROR_STATUS,
+  SETTLED_STATUSES,
   SIGNATURE_REQUESTS_EVENT,
   STREAM_RETRY_FIRST_MS,
   STREAM_RETRY_MAX_MS,
+  UNKNOWN_KIND,
 }

@@ -1,31 +1,47 @@
 import { ApiError } from "../api/errors"
 import { readEvents } from "../eventStream/eventStream"
+import { issuesText } from "../helpers/readItems/readItems"
 import { LogEvent, StreamStage } from "../log/enums"
 import { approvedRecipientsOf, withinClock } from "../lebroker/accounts/addressBookMessage/addressBookMessage"
-import { SignaturePayloadKind, SignatureRequestState } from "../lebroker/accounts/model"
+import { AccountKind, SignaturePayloadKind, SignatureRequestState } from "../lebroker/accounts/model"
 import { attestedOf, checkAttestedTake } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/utils"
 import { SignableRefusal } from "../signableRequest/enums"
 import { signableRequest } from "../signableRequest/signableRequest"
 import type { Signable } from "../signableRequest/types"
 import { signPayload } from "../signPayload/signPayload"
 import {
+  MAX_BLIND_PASSES,
   MAX_DECLINE_REASON,
   MAX_SEND_ATTEMPTS,
   POLL_MS,
   SAFETY_POLL_MS,
   SERVER_ERROR_STATUS,
+  SETTLED_STATUSES,
   SIGNATURE_REQUESTS_EVENT,
   STREAM_RETRY_FIRST_MS,
   STREAM_RETRY_MAX_MS,
+  UNKNOWN_KIND,
 } from "./constants"
-import { FailedStep, ReadSubject, SignerRefusal } from "./enums"
-import type { CreateWalletSignerProps, DeclineProps, HandleProps, WalletSigner } from "./types"
+import { FailedStep, PassOutcome, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
+import type {
+  AfterPassProps,
+  CreateWalletSignerProps,
+  DeclineProps,
+  DeclineUnreadableProps,
+  GiveUpProps,
+  HandleProps,
+  LogReadFailedProps,
+  LogUnreadableAccountsProps,
+  WalletSigner,
+} from "./types"
 import {
   asksAddressBookEntry,
   createDepositAddressReader,
   createLighterAccountsReader,
   errorText,
   runtimeTimers,
+  stillWaits,
+  unreadableReason,
   verifiedEntries,
 } from "./utils"
 
@@ -33,7 +49,9 @@ import {
  * Signs one Main wallet's signature requests as they wait (D2, D37), and only those lebroker's allowlist accepts (D43):
  * the very rules the web app runs before its wallet opens, against the user's accounts read again from the service. A
  * request the allowlist refuses is never signed: it's logged once, told to lebroker, and left for the user, in the
- * browser. Deferred requests (Later) are the user's choice and wait too.
+ * browser. Deferred requests (Later) are the user's choice and wait too. A request of a shape this signer doesn't read
+ * is never signed, and declined the same way; when it can't read what deciding needs, pass after pass, it lets its
+ * event stream go, so lebroker stops counting it as connected and offers the requests in the browser.
  */
 function createWalletSigner({
   wallet,
@@ -50,21 +68,54 @@ function createWalletSigner({
   const deployment = new URL(appOrigin).host
   // Whether the last read of the address book failed: logged once, until one succeeds.
   let bookUnread = false
-  // Requests this signer is done with: signed, or failed for good. Neither is looked at again.
+  // Requests this signer is done with: signed, or gone or settled when it sent its signature. Not looked at again.
   const done = new Set<string>()
+  // Requests this signer gave up on (Main's key couldn't sign, or lebroker didn't take the signature): never signed,
+  // declined with this reason on each stream.
+  const gaveUp = new Map<string, string>()
   // Requests refused and logged: checked again on each pass, in case the user's accounts change, but told once.
   const refused = new Set<string>()
+  // What didn't read and was told to the logs: told once.
+  const unreadLogged = new Set<string>()
   // Refusals told to lebroker since the stream last opened: told again after, as lebroker keeps them in memory only.
   const declined = new Set<string>()
   const attempts = new Map<string, number>()
-  const readDepositAddress = createDepositAddressReader({ address: wallet.info.address, client, now })
-  const readLighterAccounts = createLighterAccountsReader({ now })
+  const readDepositAddress = createDepositAddressReader({
+    address: wallet.info.address,
+    client,
+    now,
+    onFailure: ({ request, error }) => {
+      log({
+        event: LogEvent.READ_FAILED,
+        wallet: wallet.info,
+        request: { id: request.id, kind: request.kind, venue: request.venue },
+        fields: { subject: ReadSubject.DEPOSIT_ADDRESS, error: errorText({ error }) },
+      })
+    },
+  })
+  const readLighterAccounts = createLighterAccountsReader({
+    now,
+    onFailure: ({ request, error }) => {
+      log({
+        event: LogEvent.READ_FAILED,
+        wallet: wallet.info,
+        request: { id: request.id, kind: request.kind, venue: request.venue },
+        fields: { subject: ReadSubject.LIGHTER_ACCOUNTS, error: errorText({ error }) },
+      })
+    },
+  })
   let running: Promise<void> | null = null
   let again = false
   let streamUp = false
   let lastPass = Number.NEGATIVE_INFINITY
   let stopPolling: (() => void) | null = null
   let watching: Promise<void> | null = null
+  // Passes in a row that couldn't read what deciding needs: at `MAX_BLIND_PASSES`, the stream is let go.
+  let blindPasses = 0
+  // Stops the stream open now, when the signer lets it go; null while none is open.
+  let streamStop: AbortController | null = null
+  // What waits for a pass that reads before the stream is opened again.
+  const readableWaiters: (() => void)[] = []
 
   /**
    * The allowlist's reading of a request, with what it reads besides, as the web reads it before its wallet opens
@@ -113,14 +164,15 @@ function createWalletSigner({
     return signable
   }
 
-  async function handle(props: HandleProps): Promise<void> {
+  /** A request's pass: signed, declined, or held because the address book it needs is unread (true then). */
+  async function handle(props: HandleProps): Promise<boolean> {
     const request = props.request
     const approved = props.approved
     const logged = { id: request.id, kind: request.kind, venue: request.venue }
     const signable = await signableOf(props)
     // Unread, the address book decides nothing: a request that needs it is neither signed nor declined this pass.
     if (!signable.ok && approved === null && signable.refusal === SignableRefusal.NOT_IN_ADDRESS_BOOK) {
-      return
+      return true
     }
     if (!signable.ok) {
       if (!refused.has(request.id)) {
@@ -128,45 +180,61 @@ function createWalletSigner({
         log({ event: LogEvent.REFUSED, wallet: wallet.info, request: logged, fields: { reason: signable.refusal } })
       }
       await decline({ id: request.id, reason: signable.refusal, logged })
-      return
+      return false
     }
     let signature
     try {
       signature = await signPayload({ account: wallet.account(), payload: request.payload, chainId: signable.summary.chainId })
     } catch (error) {
-      done.add(request.id)
       log({ event: LogEvent.FAILED, wallet: wallet.info, request: logged, fields: { step: FailedStep.SIGN, error: errorText({ error }) } })
-      return
+      await giveUp({ id: request.id, reason: SignerRefusal.SIGN_FAILED, logged })
+      return false
     }
     try {
       await client.sign({ id: request.id, signature })
-      done.add(request.id)
-      log({
-        event: LogEvent.SIGNED,
-        wallet: wallet.info,
-        request: logged,
-        fields: { action: signable.summary.action, chainId: signable.summary.chainId },
-      })
     } catch (error) {
       const attempt = (attempts.get(request.id) ?? 0) + 1
       attempts.set(request.id, attempt)
       const status = error instanceof ApiError ? error.status : null
       const retry = (status === null || status >= SERVER_ERROR_STATUS) && attempt < MAX_SEND_ATTEMPTS
-      if (!retry) {
-        done.add(request.id)
-      }
       log({
         event: LogEvent.FAILED,
         wallet: wallet.info,
         request: logged,
         fields: { step: FailedStep.SEND, error: errorText({ error }), status, attempt, retry },
       })
+      if (retry) {
+        return false
+      }
+      // Gone, or settled meanwhile: nothing is left to decline.
+      if (status !== null && SETTLED_STATUSES.has(status)) {
+        done.add(request.id)
+        return false
+      }
+      // Refused, or failed time and again: the browser's, told so in lebroker's words, rather than left silent.
+      await giveUp({ id: request.id, reason: `${SignerRefusal.SEND_REFUSED} ${errorText({ error })}`, logged })
+      return false
     }
+    done.add(request.id)
+    log({
+      event: LogEvent.SIGNED,
+      wallet: wallet.info,
+      request: logged,
+      fields: { action: signable.summary.action, chainId: signable.summary.chainId },
+    })
+    return false
+  }
+
+  /** Gives a request up for good: never signed, declined now and on each stream after. */
+  async function giveUp({ id, reason, logged }: GiveUpProps): Promise<void> {
+    gaveUp.set(id, reason)
+    await decline({ id, reason, logged })
   }
 
   /**
-   * Tells lebroker the allowlist refused a request, once per stream: the user's pages then offer it in the browser at
-   * once, and their channels hear it, rather than waiting on this signer.
+   * Tells lebroker this signer won't sign a request, once per stream: the user's pages then offer it in the browser at
+   * once, and their channels hear it, rather than waiting on this signer. Told again on the next pass when lebroker
+   * didn't answer, or failed.
    */
   async function decline({ id, reason, logged }: DeclineProps): Promise<void> {
     if (declined.has(id)) {
@@ -177,6 +245,9 @@ function createWalletSigner({
       await client.decline({ id, reason: reason.slice(0, MAX_DECLINE_REASON) })
     } catch (error) {
       const status = error instanceof ApiError ? error.status : null
+      if (status === null || status >= SERVER_ERROR_STATUS) {
+        declined.delete(id)
+      }
       log({
         event: LogEvent.FAILED,
         wallet: wallet.info,
@@ -199,11 +270,7 @@ function createWalletSigner({
     } catch (error) {
       if (!bookUnread) {
         bookUnread = true
-        log({
-          event: LogEvent.READ_FAILED,
-          wallet: wallet.info,
-          fields: { subject: ReadSubject.ADDRESS_BOOK, error: errorText({ error }) },
-        })
+        logReadFailed({ subject: ReadSubject.ADDRESS_BOOK, error })
       }
       return null
     }
@@ -220,46 +287,143 @@ function createWalletSigner({
     return approvedRecipientsOf({ statements: record.statementsOf({ main }), now: now() }).map(recipient => recipient.address)
   }
 
-  async function passOnce(): Promise<void> {
+  function logReadFailed({ subject, error }: LogReadFailedProps): void {
+    log({ event: LogEvent.READ_FAILED, wallet: wallet.info, fields: { subject, error: errorText({ error }) } })
+  }
+
+  /**
+   * Declines each waiting request that didn't read, with the fields that didn't, and tells the logs once: never signed,
+   * and offered in the browser at once. True when one doesn't read enough to be declined (its id): it's then left
+   * silent, which makes the pass a blind one.
+   */
+  async function declineUnreadable({ unreadable }: DeclineUnreadableProps): Promise<boolean> {
+    let blind = false
+    for (const request of unreadable) {
+      const issues = issuesText({ issues: request.issues })
+      const id = request.id
+      if (id === null) {
+        blind = true
+        const key = `${ReadSubject.REQUESTS}:${issues}`
+        if (!unreadLogged.has(key)) {
+          unreadLogged.add(key)
+          log({ event: LogEvent.UNREADABLE, wallet: wallet.info, fields: { subject: ReadSubject.REQUESTS, issues } })
+        }
+        continue
+      }
+      if (done.has(id) || !stillWaits({ request, now: now() })) {
+        continue
+      }
+      const logged = { id, kind: request.kind ?? UNKNOWN_KIND, venue: request.venue }
+      if (!unreadLogged.has(id)) {
+        unreadLogged.add(id)
+        log({ event: LogEvent.UNREADABLE, wallet: wallet.info, request: logged, fields: { subject: ReadSubject.REQUESTS, issues } })
+      }
+      await decline({ id, reason: unreadableReason({ issues: request.issues }), logged })
+    }
+    return blind
+  }
+
+  /** Tells the logs once of each account that didn't read: it's no destination meanwhile. */
+  function logUnreadableAccounts({ unreadable }: LogUnreadableAccountsProps): void {
+    for (const account of unreadable) {
+      const issues = issuesText({ issues: account.issues })
+      const key = `${account.list}:${account.id ?? ""}:${issues}`
+      if (unreadLogged.has(key)) {
+        continue
+      }
+      unreadLogged.add(key)
+      log({
+        event: LogEvent.UNREADABLE,
+        wallet: wallet.info,
+        fields: { subject: ReadSubject.ACCOUNTS, list: account.list, accountId: account.id, issues },
+      })
+    }
+  }
+
+  async function passOnce(): Promise<PassOutcome> {
     lastPass = now()
     let listed
     try {
       listed = await client.signatureRequests()
     } catch (error) {
-      log({ event: LogEvent.READ_FAILED, wallet: wallet.info, fields: { subject: ReadSubject.REQUESTS, error: errorText({ error }) } })
-      return
+      logReadFailed({ subject: ReadSubject.REQUESTS, error })
+      return PassOutcome.BLIND
     }
+    let blind = await declineUnreadable({ unreadable: listed.unreadable })
     const waiting = listed.requests.filter(
       request => request.state === SignatureRequestState.WAITING && Date.parse(request.expiresAt) > now() && !done.has(request.id),
     )
     const session = client.session()
     if (waiting.length === 0 || session === null) {
-      return
+      return blind ? PassOutcome.BLIND : PassOutcome.READ
     }
     // The user's accounts, and the sub-accounts shared with them, as the service lists them now, as the web reads them
-    // before each signature: where funds may go.
+    // before each signature: where funds may go. One that doesn't read is no destination.
     let read
     try {
       read = await client.accounts()
     } catch (error) {
-      log({ event: LogEvent.READ_FAILED, wallet: wallet.info, fields: { subject: ReadSubject.ACCOUNTS, error: errorText({ error }) } })
-      return
+      logReadFailed({ subject: ReadSubject.ACCOUNTS, error })
+      return PassOutcome.BLIND
+    }
+    logUnreadableAccounts({ unreadable: read.unreadable })
+    // Every request is Main's: with Main's own account unread, none can be checked, and none is refused for it.
+    if (read.unreadable.length > 0 && !read.accounts.some(account => account.kind === AccountKind.MAIN)) {
+      logReadFailed({ subject: ReadSubject.ACCOUNTS, error: new Error(ReadFailure.NO_MAIN) })
+      return PassOutcome.BLIND
     }
     // This deployment's agents' names, as the web reads them from its deployment.js: the only ones a setup approves.
     let agentNames
     try {
       agentNames = await client.agentNames()
     } catch (error) {
-      log({ event: LogEvent.READ_FAILED, wallet: wallet.info, fields: { subject: ReadSubject.DEPLOYMENT, error: errorText({ error }) } })
-      return
+      logReadFailed({ subject: ReadSubject.DEPLOYMENT, error })
+      return PassOutcome.BLIND
     }
     const approved = await readApproved()
     for (const request of waiting) {
       if (stopping.signal.aborted) {
-        return
+        break
       }
-      await handle({ request, accounts: read.accounts, shared: read.shared, approved, session, agentNames })
+      const reason = gaveUp.get(request.id)
+      if (reason !== undefined) {
+        await decline({ id: request.id, reason, logged: { id: request.id, kind: request.kind, venue: request.venue } })
+        continue
+      }
+      const held = await handle({ request, accounts: read.accounts, shared: read.shared, approved, session, agentNames })
+      blind ||= held
     }
+    return blind ? PassOutcome.BLIND : PassOutcome.READ
+  }
+
+  /**
+   * Counts the passes in a row that couldn't read what deciding needs. At `MAX_BLIND_PASSES`, the stream is let go:
+   * lebroker stops counting this signer as connected, tells Main's channels and offers the requests in the browser. A
+   * pass that reads lets the stream open again.
+   */
+  function afterPass({ outcome }: AfterPassProps): void {
+    if (outcome === PassOutcome.READ) {
+      blindPasses = 0
+      for (const resolve of readableWaiters.splice(0)) {
+        resolve()
+      }
+      return
+    }
+    blindPasses += 1
+    if (blindPasses >= MAX_BLIND_PASSES && streamUp && streamStop !== null && !streamStop.signal.aborted) {
+      log({ event: LogEvent.STREAM, wallet: wallet.info, fields: { stage: StreamStage.RELEASED, passes: blindPasses } })
+      streamStop.abort()
+    }
+  }
+
+  /** Resolves at once unless the stream was let go for blind passes: then once a pass reads, or the signer stops. */
+  function untilReadable(): Promise<void> {
+    if (blindPasses < MAX_BLIND_PASSES || stopping.signal.aborted) {
+      return Promise.resolve()
+    }
+    return new Promise(resolve => {
+      readableWaiters.push(resolve)
+    })
   }
 
   /** One pass at a time: a call while one runs asks for one more after it, and waits for that one. */
@@ -271,7 +435,7 @@ function createWalletSigner({
     running = (async () => {
       do {
         again = false
-        await passOnce()
+        afterPass({ outcome: await passOnce() })
       } while (again && !stopping.signal.aborted)
     })().finally(() => {
       running = null
@@ -279,15 +443,28 @@ function createWalletSigner({
     return running
   }
 
-  /** The service's event stream, opened again whenever it drops: each `signature-requests` event starts a pass. */
+  /**
+   * The service's event stream, opened again whenever it drops: each `signature-requests` event starts a pass. Let go
+   * after blind passes in a row, it's opened again only once a pass reads, its backoff still doubling.
+   */
   async function watchStream(): Promise<void> {
     let wait = STREAM_RETRY_FIRST_MS
+    let released = false
     while (!stopping.signal.aborted) {
+      await untilReadable()
+      if (stopping.signal.aborted) {
+        return
+      }
+      const current = new AbortController()
+      streamStop = current
       try {
-        const response = await client.events({ signal: stopping.signal })
+        const response = await client.events({ signal: AbortSignal.any([stopping.signal, current.signal]) })
         if (response.body !== null) {
           streamUp = true
-          wait = STREAM_RETRY_FIRST_MS
+          // After a stream let go, the backoff goes on: reads failing again soon don't open and close it in a loop.
+          if (!released) {
+            wait = STREAM_RETRY_FIRST_MS
+          }
           // A new stream may be a restarted service's, which forgot what this signer refused.
           declined.clear()
           log({ event: LogEvent.STREAM, wallet: wallet.info, fields: { stage: StreamStage.CONNECTED } })
@@ -295,6 +472,7 @@ function createWalletSigner({
           void pass()
           await readEvents({
             body: response.body,
+            signal: current.signal,
             onEvent: name => {
               if (name === SIGNATURE_REQUESTS_EVENT) {
                 void pass()
@@ -304,12 +482,14 @@ function createWalletSigner({
         }
       } catch (error) {
         if (!stopping.signal.aborted && !streamUp) {
-          log({ event: LogEvent.READ_FAILED, wallet: wallet.info, fields: { subject: ReadSubject.EVENTS, error: errorText({ error }) } })
+          logReadFailed({ subject: ReadSubject.EVENTS, error })
         }
       }
+      streamStop = null
+      released = current.signal.aborted
       if (streamUp) {
         streamUp = false
-        if (!stopping.signal.aborted) {
+        if (!stopping.signal.aborted && !released) {
           log({ event: LogEvent.STREAM, wallet: wallet.info, fields: { stage: StreamStage.DROPPED } })
         }
       }
@@ -323,11 +503,12 @@ function createWalletSigner({
 
   function start(): void {
     log({ event: LogEvent.STARTED, wallet: wallet.info })
-    // Polling covers the stream's absence, and its silence now and then.
+    // Polling covers the stream's absence, and its silence now and then; every few seconds too while reads fail, so
+    // blind passes let the stream go soon.
     stopPolling = timers.every({
       ms: POLL_MS,
       run: () => {
-        if (!streamUp || now() - lastPass >= SAFETY_POLL_MS) {
+        if (!streamUp || blindPasses > 0 || now() - lastPass >= SAFETY_POLL_MS) {
           void pass()
         }
       },
@@ -346,6 +527,9 @@ function createWalletSigner({
   async function stop(): Promise<void> {
     stopping.abort()
     stopPolling?.()
+    for (const resolve of readableWaiters.splice(0)) {
+      resolve()
+    }
     await Promise.all([running, watching])
     log({ event: LogEvent.STOPPED, wallet: wallet.info })
   }

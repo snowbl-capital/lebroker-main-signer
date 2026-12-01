@@ -248,6 +248,7 @@ function logCollector(): LogCollector {
 
 function manualTimers(): ManualTimers {
   const runs = new Set<() => void>()
+  const sleeping = new Set<() => void>()
   return {
     every: ({ run }) => {
       runs.add(run)
@@ -259,12 +260,19 @@ function manualTimers(): ManualTimers {
           resolve()
           return
         }
+        sleeping.add(resolve)
         signal.addEventListener("abort", () => resolve())
       }),
     tick: () => {
       for (const run of runs) {
         run()
       }
+    },
+    wake: () => {
+      for (const resolve of sleeping) {
+        resolve()
+      }
+      sleeping.clear()
     },
   }
 }

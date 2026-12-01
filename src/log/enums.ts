@@ -13,6 +13,11 @@ enum LogEvent {
   SIGNED = "signed",
   /** The allowlist refused a request: told once, left for the user to sign or not in the browser. */
   REFUSED = "refused",
+  /**
+   * A request or an account of a shape this signer doesn't read, told once with the fields that didn't (paths and
+   * codes only): the request is never signed, and declined; the account is no destination.
+   */
+  UNREADABLE = "unreadable",
   /** Signing or sending a signature failed. */
   FAILED = "failed",
 }
@@ -25,6 +30,8 @@ enum SessionStage {
 enum StreamStage {
   CONNECTED = "connected",
   DROPPED = "dropped",
+  /** Let go by the signer itself after passes in a row it couldn't read: lebroker no longer counts it as connected. */
+  RELEASED = "released",
 }
 
 export { LogEvent, SessionStage, StreamStage }

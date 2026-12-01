@@ -1,10 +1,12 @@
 import type { AddressBookRecord } from "../addressBookRecord/types"
-import type { AddressBookList, AgentNames, ApiClient, Session } from "../api/types"
+import type { AddressBookList, AgentNames, ApiClient, Session, UnreadableAccount, UnreadableRequest } from "../api/types"
+import type { ItemIssue } from "../helpers/readItems/types"
 import type { LoggedRequest, Logger } from "../log/types"
 import type { SignatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
 import type { AccountView, SharedAccountView } from "../lebroker/web/types"
 import type { ReadDepositAddress } from "../signableRequest/types"
 import type { WalletKey } from "../wallets/wallets"
+import type { PassOutcome, ReadSubject } from "./enums"
 
 type EveryProps = { ms: number; run: () => void }
 
@@ -70,8 +72,29 @@ type VerifiedEntriesProps = { entries: AddressBookList["entries"]; main: string;
 
 type AsksAddressBookEntryProps = { request: SignatureRequestView }
 
-/** `reason`: the allowlist's refusal. `logged`: the request as the logs name it. */
+/** `reason`: the allowlist's refusal, or this signer's. `logged`: the request as the logs name it. */
 type DeclineProps = { id: string; reason: string; logged: LoggedRequest }
+
+/** The requests that didn't read, as the service listed them. */
+type DeclineUnreadableProps = { unreadable: readonly UnreadableRequest[] }
+
+/** The accounts that didn't read, as the service listed them. */
+type LogUnreadableAccountsProps = { unreadable: readonly UnreadableAccount[] }
+
+/** Whether a pass read what deciding needs. */
+type AfterPassProps = { outcome: PassOutcome }
+
+/** Why a read failed, and which. */
+type LogReadFailedProps = { subject: ReadSubject; error: unknown }
+
+/** A request this signer won't take further, declined with its reason on this pass and after. */
+type GiveUpProps = DeclineProps
+
+/** A request that didn't read: whether it still waits for a signature, so far as its state and expiry read. */
+type StillWaitsProps = { request: UnreadableRequest; now: number }
+
+/** The reason a request that didn't read is declined with: the fields that didn't, paths only. */
+type UnreadableReasonProps = { issues: readonly ItemIssue[] }
 
 type ErrorTextProps = { error: unknown }
 
@@ -80,8 +103,20 @@ type RequestReadProps = { request: SignatureRequestView }
 /** `keepMs`: how long an answer is kept; `pauseMs`: how long the reads stop once one fails. */
 type CreateKeptReadsProps = { now: () => number; keepMs: number; pauseMs: number }
 
-/** What a kept read reads (`key`), the reads a failure of it stops (`pause`), and how. */
-type KeptReadProps<T> = { key: string; pause: string; read: () => Promise<T | undefined> }
+type KeptReadFailureProps = { error: unknown }
+
+/** What a kept read reads (`key`), the reads a failure of it stops (`pause`), how, and who's told when it fails. */
+type KeptReadProps<T> = {
+  key: string
+  pause: string
+  read: () => Promise<T | undefined>
+  onFailure: (props: KeptReadFailureProps) => void
+}
+
+/** A read for a request that failed, as its reader tells it: the request, and the error, for its words alone. */
+type ReadFailureProps = { request: SignatureRequestView; error: unknown }
+
+type OnReadFailure = (props: ReadFailureProps) => void
 
 type KeptReads<T> = (props: KeptReadProps<T>) => Promise<T | undefined>
 
@@ -89,28 +124,38 @@ type KeptReads<T> = (props: KeptReadProps<T>) => Promise<T | undefined>
  * `address`: the signing wallet's own, the L1 address the venue's deposit address must credit; `client`: its session,
  * which Bybit's signed address is read under.
  */
-type CreateDepositAddressReaderProps = { address: string; client: ApiClient; now: () => number }
+type CreateDepositAddressReaderProps = { address: string; client: ApiClient; now: () => number; onFailure: OnReadFailure }
 
 /** The deposit address a request pays, as read from its venue; none for another request, or when it can't be read. */
 type DepositAddressReader = (props: RequestReadProps) => Promise<ReadDepositAddress | undefined>
 
-type CreateLighterAccountsReaderProps = { now: () => number }
+type CreateLighterAccountsReaderProps = { now: () => number; onFailure: OnReadFailure }
 
 /** The owners of the Lighter accounts a transfer names, by index; none for another request, or when they can't be read. */
 type LighterAccountsReader = (props: RequestReadProps) => Promise<ReadonlyMap<number, string> | undefined>
 
 export type {
+  AfterPassProps,
   AsksAddressBookEntryProps,
   CreateDepositAddressReaderProps,
   CreateKeptReadsProps,
   CreateLighterAccountsReaderProps,
   CreateWalletSignerProps,
   DeclineProps,
+  DeclineUnreadableProps,
   DepositAddressReader,
+  GiveUpProps,
+  KeptReadFailureProps,
   KeptReadProps,
   KeptReads,
   LighterAccountsReader,
+  LogReadFailedProps,
+  LogUnreadableAccountsProps,
+  OnReadFailure,
+  ReadFailureProps,
   RequestReadProps,
+  StillWaitsProps,
+  UnreadableReasonProps,
   ErrorTextProps,
   EveryProps,
   HandleProps,

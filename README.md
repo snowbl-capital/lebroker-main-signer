@@ -34,6 +34,19 @@ A refused request is **never signed**. The signer logs `refused` with the allowl
 
 It also leaves alone what the user chose to put off (Later, a `deferred` request) and what has expired.
 
+## What it doesn't read
+
+lebroker adds kinds, fields and values the signer may not know yet. It reads each list item by item, so one item of a new shape never blinds it to the rest:
+
+- **A request it doesn't read** (a new kind, a field or a value it doesn't know) is never signed. When it still waits, it's declined at once, as a refusal is, with the fields that didn't read, paths and codes only (`This signer can't read this request, so it's yours to sign or not in your browser. Unread: kind:invalid_value`), and logged once (`unreadable`). One that doesn't even read its id can't be declined: it's logged once, and the pass counts as blind (below).
+- **An account it doesn't read** is no destination: a transfer to it is refused as to a stranger, and it's logged once (`unreadable`). With Main's own account among them, nothing is signed nor declined: the pass is blind. A shared sub-account's grant (`policies`) isn't read at all: a feature lebroker adds never hides the account.
+- **An address-book entry** is read from its message and signature alone, which this signer checks; the service's other fields never hide an entry. One without a message or a signature makes the whole book unread, as a withdrawal left out would let an older approval hold.
+- **An answer to a signature or a decline** is taken on its status alone: a body of a newer shape never reads as a failure of what was done.
+
+A whole answer that doesn't read is logged with where it didn't, paths and codes only, never a value.
+
+**Blind passes let the stream go.** A pass is blind when it can't read what deciding needs: the requests, the accounts, the deployment, the address book a request waits on, or a request too unreadable to decline. While passes are blind, they run every 5 seconds, the stream up or not. After 3 in a row (`MAX_BLIND_PASSES`), the signer closes its event stream (`stream`, stage `released`): lebroker no longer counts it as connected, tells Main's channels, and offers the requests in the browser at once, rather than leaving them to a signer that can't answer. The stream opens again once a pass reads, after its backoff, which keeps doubling across releases.
+
 ## Main's address book (lebroker's D70)
 
 The accounts list is the service's word. A service gone wrong could list an address of its own as a sub-account and have Main's funds sent to it, so a transfer from Main to another account needs Main's own approval of that recipient too, which the service can't forge.
@@ -74,7 +87,7 @@ Per wallet:
 1. **Sign-in, as the web app does.** `POST /api/v1/session/nonce`, then a Sign-In with Ethereum message naming the service's own host (`LEBROKER_URL`'s), the web's statement and a 5-minute expiry, signed with the wallet's key, then `POST /api/v1/session`. The message also names the resource `urn:lebroker:main-signer`: signed with the rest, it makes the session the signer's, and lebroker counts the signer as connected while that session's event stream is open. Meanwhile the web app asks nothing of the browser for the requests the signer signs, and the user's channels aren't asked for them either. The session lives in its cookie (`lebroker_session`, or `__Host-lebroker_session` over https). A call answered 401 signs in again once and is sent again. Changes carry the service's own `Origin`, as the browser's do. The session lebroker answers must name this wallet's own address, its user's and its own: every rule that names Main's own address reads it from there, so a session naming another is refused, and nothing is signed on it.
 2. **Watching.** `GET /api/v1/events`, the event stream the web app subscribes to: each `signature-requests` event starts a pass. While the stream is down, a pass runs every 5 seconds; while it's up, every minute anyway. A dropped stream is opened again after 1 second, doubling up to 30.
 3. **A pass.** `GET /api/v1/signature-requests`, then for the waiting ones `GET /api/v1/accounts`, `GET /deployment.js` (this deployment's agents' names, as the web reads them; unread, the pass stops there, nothing signed nor declined) and `GET /api/v1/address-book`, each entry checked here and added to the record (above), what each request needs read besides (a venue's deposit address, Lighter's accounts, LaMarge's attestation, as listed above), the allowlist, the signature, and `POST /api/v1/signature-requests/<id>/sign` with `{ signature }`.
-4. **Failures.** When the service or its venue fails (no answer, or 5xx), the signature is sent again on the next passes, 3 times in all. When the service refuses it (4xx: already settled, not Main's, refused by the venue), the signer stops there and logs why.
+4. **Failures.** When the service or its venue fails (no answer, or 5xx), the signature is sent again on the next passes, 3 times in all. When the service refuses it (4xx: not Main's, refused by the venue), or it failed 3 times, the signer stops there, logs why and declines the request with the service's words, for the browser; a request gone or settled meanwhile (404, 409) is left alone. A request Main's key couldn't sign is declined too. A decline the service didn't answer, or failed (5xx), is sent again on the next pass.
 
 ## Running it locally
 
@@ -108,16 +121,17 @@ Each wallet must be one that signs in to lebroker (a plain key, an EOA), and its
 
 One JSON line per event on standard output: `time`, `event`, the wallet's `wallet` (label) and `address`, and for a request its `requestId`, `kind` and `venue`.
 
-| `event`              | Fields                                                                                                                                   |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `started`, `stopped` |                                                                                                                                          |
-| `session`            | `stage`: `signed-in` or `renewed`                                                                                                        |
-| `session-failed`     | `error`                                                                                                                                  |
-| `stream`             | `stage`: `connected` or `dropped`                                                                                                        |
-| `read-failed`        | `subject` (`signature-requests`, `accounts`, `deployment`, `address-book`, `events`), `error`; `address-book` once until a read succeeds |
-| `signed`             | `action`, decoded from what was signed, and `chainId`                                                                                    |
-| `refused`            | `reason`, the allowlist's                                                                                                                |
-| `failed`             | `step` (`sign`, `send`, `decline`, or `record` for the address book's file), `error`, `status`, `attempt`, `retry`                       |
+| `event`              | Fields                                                                                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `started`, `stopped` |                                                                                                                                                                                 |
+| `session`            | `stage`: `signed-in` or `renewed`                                                                                                                                               |
+| `session-failed`     | `error`                                                                                                                                                                         |
+| `stream`             | `stage`: `connected`, `dropped`, or `released` (let go after blind passes, with `passes`)                                                                                       |
+| `read-failed`        | `subject` (`signature-requests`, `accounts`, `deployment`, `address-book`, `events`, `deposit-address`, `lighter-accounts`), `error`; `address-book` once until a read succeeds |
+| `signed`             | `action`, decoded from what was signed, and `chainId`                                                                                                                           |
+| `refused`            | `reason`, the allowlist's                                                                                                                                                       |
+| `unreadable`         | `subject` (`signature-requests` or `accounts`), `issues` (paths and codes), and for an account its `list` and `accountId`; once each                                            |
+| `failed`             | `step` (`sign`, `send`, `decline`, or `record` for the address book's file), `error`, `status`, `attempt`, `retry`                                                              |
 
 A log line never holds a key, a signature or a request's payload. The keys stay in a private field (`WalletKey`) that no log, JSON or inspection shows.
 

@@ -16,7 +16,15 @@ import {
   WalletKind,
 } from "../../lebroker/accounts/model"
 import type { SignatureRequestView } from "../../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
-import { DECLINE_ROUTE, DEPLOYMENT_SETTINGS, SESSION_COOKIE, SESSION_TTL_MS, SIGN_ROUTE, SIGNATURE_REQUESTS_FRAME } from "./constants"
+import {
+  DECLINE_ROUTE,
+  DEPLOYMENT_SETTINGS,
+  FAKE_FUTURE_KIND,
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  SIGN_ROUTE,
+  SIGNATURE_REQUESTS_FRAME,
+} from "./constants"
 import { declineBody, signBody, signInBody } from "./schema"
 import type {
   Decline,
@@ -26,6 +34,7 @@ import type {
   FakeEntry,
   FakeUser,
   JsonProps,
+  RawItemProps,
   RequestProps,
   SessionBodyProps,
   SignIn,
@@ -79,6 +88,29 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
   const encoder = new TextEncoder()
   let failure: FailSignProps | null = null
   let bookFails = false
+  let accountsFail = false
+  let oddAnswers = false
+  // Items of a shape the signer may not read, listed as given: requests, accounts, shared accounts, address-book entries.
+  const rawRequests = new Map<string, unknown[]>()
+  const rawAccounts = new Map<string, unknown[]>()
+  const rawShared = new Map<string, unknown[]>()
+  const rawEntries = new Map<string, unknown[]>()
+
+  /** A raw request's id, when it names one. */
+  function rawIdOf({ item }: RawItemProps): string | null {
+    if (typeof item !== "object" || item === null || !("id" in item)) {
+      return null
+    }
+    return typeof item.id === "string" ? item.id : null
+  }
+
+  /** A request as the service answers a change of it: as listed, or, answering oddly, of a kind the signer doesn't read. */
+  function answerOf({ item }: RawItemProps): unknown {
+    if (!oddAnswers || typeof item !== "object" || item === null) {
+      return { request: item }
+    }
+    return { request: { ...item, kind: FAKE_FUTURE_KIND } }
+  }
 
   function userOf({ request }: RequestProps): FakeUser | null {
     const pair = (request.headers.get("cookie") ?? "")
@@ -154,18 +186,21 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     const submission = { requestId: id, address: user.address, signature: body.signature }
     submissions.push(submission)
     waiters.get(id)?.(submission)
-    return json({ body: { request: found } })
+    return json({ body: answerOf({ item: found }) })
   }
 
   async function decline({ request, user, id }: SignRouteProps): Promise<Response> {
     const body = declineBody.parse(await request.json())
     const found = (requests.get(user.id) ?? []).find(own => own.id === id)
-    if (found === undefined) {
+    const raw = (rawRequests.get(user.id) ?? []).find(item => rawIdOf({ item }) === id)
+    if (found === undefined && raw === undefined) {
       return json({ body: { error: "This signature request isn't yours, or it's gone" }, status: 404 })
     }
-    found.signerDeclined = body.reason
+    if (found !== undefined) {
+      found.signerDeclined = body.reason
+    }
     declines.push({ requestId: id, reason: body.reason })
-    return json({ body: { request: found } })
+    return json({ body: answerOf({ item: found ?? raw }) })
   }
 
   async function route({ request }: RequestProps): Promise<Response> {
@@ -204,8 +239,16 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
       case `${HttpMethod.GET} ${ApiRoute.SESSION}`:
         return json({ body: sessionBody({ user }) })
       case `${HttpMethod.GET} ${ApiRoute.ACCOUNTS}`:
+        if (accountsFail) {
+          return json({ body: { error: "The accounts can't be read now" }, status: 503 })
+        }
         return json({
-          body: { activeAccountId: user.accounts[0]?.id ?? null, accounts: user.accounts, closed: [], shared: user.shared ?? [] },
+          body: {
+            activeAccountId: user.accounts[0]?.id ?? null,
+            accounts: [...user.accounts, ...(rawAccounts.get(user.id) ?? [])],
+            closed: [],
+            shared: [...(user.shared ?? []), ...(rawShared.get(user.id) ?? [])],
+          },
         })
       case `${HttpMethod.GET} ${ApiRoute.SIGNATURE_REQUESTS}`: {
         const open = (requests.get(user.id) ?? []).filter(
@@ -213,7 +256,7 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
         )
         return json({
           body: {
-            requests: open,
+            requests: [...open, ...(rawRequests.get(user.id) ?? [])],
             waiting: open.filter(own => own.state === SignatureRequestState.WAITING).length,
             mainSigner: { connected: (streams.get(user.id)?.size ?? 0) > 0, since: null },
           },
@@ -224,15 +267,18 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
           ? json({ body: { error: "The address book can't be read now" }, status: 503 })
           : json({
               body: {
-                entries: (books.get(user.id) ?? []).map((entry, index) => ({
-                  id: `entry-${index + 1}`,
-                  ...entry,
-                  // The service's word of what the entry says, read here from the message, which nothing checks.
-                  statement: parseAddressBookMessage({ message: entry.message })?.statement ?? AddressBookStatement.APPROVE,
-                  deployment: parseAddressBookMessage({ message: entry.message })?.deployment ?? "",
-                  signedAt: new Date(0).toISOString(),
-                  addedAt: new Date(0).toISOString(),
-                })),
+                entries: [
+                  ...(books.get(user.id) ?? []).map((entry, index) => ({
+                    id: `entry-${index + 1}`,
+                    ...entry,
+                    // The service's word of what the entry says, read here from the message, which nothing checks.
+                    statement: parseAddressBookMessage({ message: entry.message })?.statement ?? AddressBookStatement.APPROVE,
+                    deployment: parseAddressBookMessage({ message: entry.message })?.deployment ?? "",
+                    signedAt: new Date(0).toISOString(),
+                    addedAt: new Date(0).toISOString(),
+                  })),
+                  ...(rawEntries.get(user.id) ?? []),
+                ],
               },
             })
       case `${HttpMethod.GET} ${ApiRoute.EVENTS}`:
@@ -290,6 +336,23 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     failAddressBook: ({ failing }) => {
       bookFails = failing
     },
+    failAccounts: ({ failing }) => {
+      accountsFail = failing
+    },
+    answerOddly: ({ odd }) => {
+      oddAnswers = odd
+    },
+    addRawRequest: ({ userId, item }) => {
+      rawRequests.set(userId, [...(rawRequests.get(userId) ?? []), item])
+    },
+    addRawAccount: ({ userId, item, shared }) => {
+      const lists = shared === true ? rawShared : rawAccounts
+      lists.set(userId, [...(lists.get(userId) ?? []), item])
+    },
+    addRawEntry: ({ userId, item }) => {
+      rawEntries.set(userId, [...(rawEntries.get(userId) ?? []), item])
+    },
+    connected: ({ userId }) => (streams.get(userId)?.size ?? 0) > 0,
     submitted: ({ requestId }) =>
       new Promise(resolve => {
         const already = submissions.find(own => own.requestId === requestId)

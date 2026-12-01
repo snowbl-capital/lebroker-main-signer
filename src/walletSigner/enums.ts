@@ -17,6 +17,25 @@ enum ReadSubject {
   /** The deployment's settings, its agents' names: deployment.js. */
   DEPLOYMENT = "deployment",
   EVENTS = "events",
+  /** A venue's deposit address for Main, read by this signer itself. */
+  DEPOSIT_ADDRESS = "deposit-address",
+  /** The owners of the Lighter accounts a transfer names, read from Lighter itself. */
+  LIGHTER_ACCOUNTS = "lighter-accounts",
+}
+
+/** Why a read failed, in this signer's words, where the service's answer reads but can't be used. */
+enum ReadFailure {
+  /** Some accounts don't read, Main's among them: no request can be checked against Main's account. */
+  NO_MAIN = "lebroker listed Main's account in a shape this signer doesn't read",
+}
+
+/**
+ * What a pass came to: it read what deciding needs, or it was blind (a read failed, a request waits on the address book
+ * unread, or a request doesn't read enough to be declined). Blind passes in a row let the event stream go.
+ */
+enum PassOutcome {
+  READ = "read",
+  BLIND = "blind",
 }
 
 /** Why this signer refuses a request before its allowlist runs. */
@@ -25,6 +44,15 @@ enum SignerRefusal {
   ADDRESS_BOOK_ENTRY = "This request asks Main to sign an address book entry: only you approve a recipient, in your wallet.",
   /** A transaction Main's wallet sends and pays the gas of: this signer signs, and sends nothing on a chain. */
   TRANSACTION = "This request asks Main's wallet to send a transaction: this signer sends none, so it's yours to send in your wallet.",
+  /**
+   * A request of a shape this signer doesn't read: a kind, a field or a value lebroker added since. Never signed; the
+   * fields that didn't read follow, paths only.
+   */
+  UNREADABLE = "This signer can't read this request, so it's yours to sign or not in your browser. Unread:",
+  /** Main's key couldn't sign what the request asks: the browser's wallet may. */
+  SIGN_FAILED = "This signer couldn't sign this request, so it's yours to sign or not in your browser.",
+  /** lebroker refused the signature, or failed to take it time and again: its words follow. */
+  SEND_REFUSED = "lebroker didn't take this signer's signature, so it's yours to sign or not in your browser:",
 }
 
-export { FailedStep, ReadSubject, SignerRefusal }
+export { FailedStep, PassOutcome, ReadFailure, ReadSubject, SignerRefusal }

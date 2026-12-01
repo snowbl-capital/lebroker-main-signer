@@ -66,7 +66,8 @@ type LogCollector = {
 }
 
 /** Timers that never fire on their own: no test waits on a clock. `tick` runs what `every` was given. */
-type ManualTimers = Timers & { tick: () => void }
+/** `tick` runs what runs every while; `wake` ends every sleep under way, as when its time is up. */
+type ManualTimers = Timers & { tick: () => void; wake: () => void }
 
 /**
  * One Main wallet's signer under test: `appOrigin`, the deployment it signs for, the fake service's own origin unless
