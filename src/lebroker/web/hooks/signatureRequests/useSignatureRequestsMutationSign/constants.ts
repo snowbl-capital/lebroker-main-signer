@@ -25,4 +25,9 @@ const REPORTED_REFUSALS: ReadonlySet<string> = new Set([
   SignableRefusal.NO_DELETED_PROXY,
 ])
 
-export { ATTESTED_TAKE_ACTIONS, REPORTED_REFUSALS }
+/** How many times a transaction's hash the service doesn't see on chain yet is reported, and how far apart. */
+const UNSEEN_TRIES = 10
+
+const UNSEEN_RETRY_MS = 3_000
+
+export { ATTESTED_TAKE_ACTIONS, REPORTED_REFUSALS, UNSEEN_TRIES, UNSEEN_RETRY_MS }

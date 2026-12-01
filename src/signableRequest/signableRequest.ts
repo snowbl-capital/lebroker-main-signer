@@ -104,12 +104,21 @@ function transferSummary({ request, ...props }: RuleProps): SignSummary {
 /**
  * A withdrawal of Main's, to Main's own wallet only; or straight into a venue's deposit address for Main, where the
  * request names that venue: Hyperliquid's `withdraw3` or CCTP send, or Lighter's fast withdrawal, its owner message.
+ * Lighter's fast withdrawal goes from Main's transfer key, which it readies first as Main's transfers do: Main's proof
+ * of its account, then the key's registration, each held to the rules of a transfer's.
  */
 function withdrawalSummary({ request, ...props }: RuleProps): SignSummary {
   const payload = request.payload
   if (payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE) {
-    return request.venue === VenueId.LIGHTER && payload.depositVenue !== undefined
-      ? lighterFastWithdrawal({ ...props, request, message: payload.message, depositVenue: payload.depositVenue })
+    if (request.venue !== VenueId.LIGHTER) {
+      return refuse({ refusal: SignableRefusal.OPAQUE })
+    }
+    const message = { ...props, request, message: payload.message }
+    if (LIGHTER_REGISTRATION_MESSAGE.test(payload.message)) {
+      return lighterRegistration(message)
+    }
+    return payload.depositVenue !== undefined
+      ? lighterFastWithdrawal({ ...message, depositVenue: payload.depositVenue })
       : refuse({ refusal: SignableRefusal.OPAQUE })
   }
   if (payload.kind !== SignaturePayloadKind.TYPED_DATA) {
@@ -134,6 +143,8 @@ function withdrawalSummary({ request, ...props }: RuleProps): SignSummary {
       return hyperliquidWithdrawal(typed)
     case VenueId.ASTER:
       return asterWithdrawal(typed)
+    case VenueId.LIGHTER:
+      return lighterProof(typed)
     case null:
     default:
       return refuse({ refusal: SignableRefusal.UNKNOWN_VENUE })

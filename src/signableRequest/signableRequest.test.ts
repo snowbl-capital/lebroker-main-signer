@@ -898,6 +898,18 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
     }
   }
 
+  test("signs the proof of Main's account and the key's registration the withdrawal asks first, as the service asks them", () => {
+    const asked = { kind: SignatureRequestKind.WITHDRAWAL, venue: VenueId.LIGHTER }
+    expect(signableRequest(requestOf({ ...asked, typedData: lighterProof() })).ok).toBe(true)
+    expect(refusalOf(requestOf({ ...asked, typedData: lighterProof({ owner: "user-2" }) }))).toBe(SignableRefusal.OTHER_MAIN)
+    expect(signableRequest(requestOf({ ...asked, message: registrationMessage({ accountIndex: 42, apiKeyIndex: 201 }) })).ok).toBe(true)
+    expect(refusalOf(requestOf({ ...asked, message: registrationMessage({ accountIndex: 42, apiKeyIndex: 254 }) }))).toBe(
+      SignableRefusal.NOT_LEBROKER_KEY,
+    )
+    // The withdrawal itself names the venue it pays: one that names none is no fast withdrawal.
+    expect(refusalOf(fast({ depositVenue: null }))).toBe(SignableRefusal.OPAQUE)
+  })
+
   test("refuses another pool, another memo, the request's address alone, another venue, another account than Main's", () => {
     expect(refusalOf(fast({ message: fastText({ to: 731 }) }))).toBe(SignableRefusal.NOT_FAST_WITHDRAW_POOL)
     expect(refusalOf(fast({ message: fastText({ memo: `${STRANGER.slice(2).toLowerCase()}${"00".repeat(12)}` }) }))).toBe(
