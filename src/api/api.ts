@@ -7,7 +7,15 @@ import { SIGN_IN_STATEMENT, SIGN_IN_TTL_MS } from "../lebroker/web/hooks/session
 import { sameAddress } from "../lebroker/web/helpers/sameAddress/sameAddress"
 import { signatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/schema"
 import { accountView, sharedAccountView } from "../lebroker/web/schema"
-import { DEPLOYMENT_CONTENT_TYPE, EVENT_STREAM_CONTENT_TYPE, JSON_CONTENT_TYPE, SIGN_IN_DEFAULT_CHAIN_ID, SIWE_VERSION } from "./constants"
+import {
+  DEPLOYMENT_CONTENT_TYPE,
+  EVENT_STREAM_CONTENT_TYPE,
+  JSON_CONTENT_TYPE,
+  MAIN_SIGNER_CAPABILITIES_HEADER,
+  SENDS_TRANSACTIONS,
+  SIGN_IN_DEFAULT_CHAIN_ID,
+  SIWE_VERSION,
+} from "./constants"
 import { AccountList, ApiErrorText, ApiRoute, HttpMethod, RequestAction } from "./enums"
 import { ApiError } from "./errors"
 import { accountsEnvelope, addressBookEnvelope, sessionBody, signatureRequestsEnvelope } from "./schema"
@@ -29,8 +37,8 @@ function createApiClient({ baseUrl, wallet, chainId, log, fetch = globalThis.fet
    * A call as the browser makes it: the session's cookie, and on a change the service's own origin, which it checks
    * against its host (`sameOrigin` in lebroker's executor).
    */
-  async function call({ method, route, suffix = "", body, signal, accept = JSON_CONTENT_TYPE }: CallProps): Promise<Response> {
-    const headers: Record<string, string> = { accept }
+  async function call({ method, route, suffix = "", body, signal, accept = JSON_CONTENT_TYPE, extra = {} }: CallProps): Promise<Response> {
+    const headers: Record<string, string> = { ...extra, accept }
     if (cookie !== null) {
       headers.cookie = cookie
     }
@@ -187,7 +195,14 @@ function createApiClient({ baseUrl, wallet, chainId, log, fetch = globalThis.fet
       return agentNamesOf({ script: await response.text() })
     },
     events: async ({ signal }) => {
-      const response = await authed({ method: HttpMethod.GET, route: ApiRoute.EVENTS, signal, accept: EVENT_STREAM_CONTENT_TYPE })
+      const response = await authed({
+        method: HttpMethod.GET,
+        route: ApiRoute.EVENTS,
+        signal,
+        accept: EVENT_STREAM_CONTENT_TYPE,
+        // This signer sends Main's wallet transactions: lebroker leaves them to it while its stream is open.
+        extra: { [MAIN_SIGNER_CAPABILITIES_HEADER]: SENDS_TRANSACTIONS },
+      })
       if (!response.ok) {
         await response.body?.cancel()
         throw new ApiError({ message: ApiErrorText.FAILED, status: response.status })

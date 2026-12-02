@@ -75,6 +75,21 @@ describe("signing in", () => {
   })
 })
 
+describe("the event stream", () => {
+  test("says this signer sends Main's transactions, so lebroker leaves them to it while the stream is open", async () => {
+    const wallet = new WalletKey({ key: generatePrivateKey(), label: "main" })
+    const api = createFakeApi({ users: [fakeUserOf({ id: "user-1", address: wallet.info.address, subAddress: SUB })] })
+    opened.push(api)
+    const client = createApiClient({ baseUrl: api.url, wallet, chainId: 42161, log: logCollector().log })
+    const stop = new AbortController()
+    const response = await client.events({ signal: stop.signal })
+    expect(response.ok).toBe(true)
+    stop.abort()
+    await response.body?.cancel().catch(() => undefined)
+    expect(api.streamCapabilities).toEqual(["transactions"])
+  })
+})
+
 describe("this deployment's agents' names", () => {
   test("are read from its deployment.js as the web reads them, a local executor's where it names none", () => {
     expect(
