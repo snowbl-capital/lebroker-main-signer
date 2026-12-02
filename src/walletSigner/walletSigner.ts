@@ -169,8 +169,9 @@ function createWalletSigner({
       // Lighter names its accounts by index alone: their owners as this signer read them from Lighter itself.
       lighterAccounts: await readLighterAccounts({ request }),
       attested,
-      // Funds from Main go to another account only when an entry this wallet's own key signed approves it (D70).
-      approvedRecipients: approved ?? [],
+      // Funds from Main go to another account only when an entry this wallet's own key signed approves it (D70); unread,
+      // none is approved, and the allowlist says so (`ADDRESS_BOOK_UNREAD`), as the web's does.
+      approvedRecipients: approved ?? undefined,
     })
     if (!signable.ok) {
       return signable
@@ -186,11 +187,10 @@ function createWalletSigner({
   /** A request's pass: signed, declined, or held because the address book it needs is unread (true then). */
   async function handle(props: HandleProps): Promise<boolean> {
     const request = props.request
-    const approved = props.approved
     const logged = { id: request.id, kind: request.kind, venue: request.venue }
     const signable = await signableOf(props)
     // Unread, the address book decides nothing: a request that needs it is neither signed nor declined this pass.
-    if (!signable.ok && approved === null && signable.refusal === SignableRefusal.NOT_IN_ADDRESS_BOOK) {
+    if (!signable.ok && signable.refusal === SignableRefusal.ADDRESS_BOOK_UNREAD) {
       return true
     }
     if (!signable.ok) {
