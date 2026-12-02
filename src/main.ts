@@ -5,6 +5,8 @@ import { openAddressBookRecord } from "./addressBookRecord/addressBookRecord"
 import { createApiClient } from "./api/api"
 import { readConfig } from "./config/config"
 import { createLogger } from "./log/log"
+import { openSentTransactions } from "./sentTransactions/sentTransactions"
+import { createWalletChains } from "./walletChains/walletChains"
 import { createWalletSigner } from "./walletSigner/walletSigner"
 import { loadWallets } from "./wallets/wallets"
 
@@ -14,6 +16,8 @@ async function main(): Promise<void> {
   const wallets = await loadWallets({ keysDir: config.keysDir, labels: config.labels })
   // The address-book entries checked on earlier runs (lebroker's D70), for this deployment: a withdrawal seen once holds.
   const record = await openAddressBookRecord({ path: config.addressBookFile, deployment: config.lebrokerUrl.host })
+  // The transactions sent on earlier runs: each reported again while its request waits, never sent a second time.
+  const sent = await openSentTransactions({ path: config.transactionsFile })
   const signers = wallets.map(wallet =>
     createWalletSigner({
       wallet,
@@ -21,6 +25,8 @@ async function main(): Promise<void> {
       chainId: config.chainId,
       appOrigin: config.lebrokerUrl.origin,
       record,
+      chains: createWalletChains({ account: wallet.account(), rpcUrls: config.rpcUrls }),
+      sent,
       log,
     }),
   )

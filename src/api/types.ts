@@ -104,7 +104,8 @@ type ApiClient = {
   agentNames: () => Promise<AgentNames>
 }
 
-type ApiErrorProps = { message: string; status: number | null }
+/** `code`: the refusal's code where lebroker gives one beside its words (`ApiRefusalCode`), null otherwise. */
+type ApiErrorProps = { message: string; status: number | null; code?: string | null }
 
 type CallProps = {
   method: HttpMethod

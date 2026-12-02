@@ -101,4 +101,12 @@ enum ApiPath {
   RPC_PROXY = "/v1/rpc",
 }
 
-export { ApiPath }
+/** A refusal's code, which the API sends beside its sentence when the page acts on it by itself. */
+enum ApiRefusalCode {
+  /** Refused before anything of the request ran, by a process that doesn't lead: the same request is asked again. */
+  NOT_LEADING = "NOT_LEADING",
+  /** A transaction's hash the chain doesn't show the service yet: just sent, the same hash is reported again. */
+  TRANSACTION_UNSEEN = "TRANSACTION_UNSEEN",
+}
+
+export { ApiPath, ApiRefusalCode }

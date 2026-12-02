@@ -15,6 +15,16 @@ type Config = {
    * MAIN_ADDRESS_BOOK_FILE, `~` expanded, or `address-book.json` in the key folder.
    */
   addressBookFile: string
+  /**
+   * The RPC address of each chain MAIN_RPC_URLS names, by chain id, in place of viem's public one for that chain: where
+   * this signer sends Main's transactions and reads their nonce, gas and receipts.
+   */
+  rpcUrls: ReadonlyMap<number, string>
+  /**
+   * The file of the transactions this signer sent for Main, kept across restarts so none is sent twice:
+   * MAIN_TRANSACTIONS_FILE, `~` expanded, or `transactions.json` in the key folder.
+   */
+  transactionsFile: string
 }
 
 type ReadConfigProps = { env: Readonly<Record<string, string | undefined>>; home: string }
@@ -29,4 +39,6 @@ type LabelsProps = { raw: string }
 
 type ChainIdProps = { raw: string }
 
-export type { ChainIdProps, Config, ExpandHomeProps, HostnameProps, LabelsProps, ReadConfigProps, UrlProps }
+type RpcUrlsProps = { raw: string }
+
+export type { ChainIdProps, Config, ExpandHomeProps, HostnameProps, LabelsProps, ReadConfigProps, RpcUrlsProps, UrlProps }

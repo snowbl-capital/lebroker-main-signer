@@ -5,6 +5,8 @@ import type { VenueId } from "../../lebroker/core/model"
 import type { AsterAgentKind } from "../../lebroker/venues/model"
 import type { LogEvent } from "../../log/enums"
 import type { Logger } from "../../log/types"
+import type { ChainRefusalReason } from "../../walletChains/enums"
+import type { ReceiptRead, TransactionCall, WalletChains } from "../../walletChains/types"
 import type { Timers } from "../../walletSigner/types"
 import type { WalletKey } from "../../wallets/wallets"
 import type { FakeApi, FakeUser } from "../fakeApi/types"
@@ -69,6 +71,31 @@ type LogCollector = {
 /** `tick` runs what runs every while; `wake` ends every sleep under way, as when its time is up. */
 type ManualTimers = Timers & { tick: () => void; wake: () => void }
 
+type RefuseProps = { reason: ChainRefusalReason | null }
+
+type FailNextProps = { times: number }
+
+/** A LaMarge move's request that Main's wallet send a transaction, as the service lists it. */
+type TransactionRequestProps = { id: string; accountId: string; transaction: TransactionCall }
+
+type SetReceiptProps = { hash: Hex; receipt: ReceiptRead | null }
+
+type SetReceiptOnSignProps = { receipt: ReceiptRead | null }
+
+/**
+ * Main's wallet on its chains, for tests: what it was asked to sign and send, and the receipts a test sets. `refuse`
+ * makes each signature refused so, until set back to null; `failNextSigns` fails the next ones as an RPC would.
+ */
+type FakeChains = WalletChains & {
+  signed: TransactionCall[]
+  broadcasts: Hex[]
+  refuse: (props: RefuseProps) => void
+  failNextSigns: (props: FailNextProps) => void
+  setReceipt: (props: SetReceiptProps) => void
+  /** The receipt each transaction signed from now on has at once, as one mined and read before its hash is reported. */
+  setReceiptOnSign: (props: SetReceiptOnSignProps) => void
+}
+
 /**
  * One Main wallet's signer under test: `appOrigin`, the deployment it signs for, the fake service's own origin unless
  * said, as `LEBROKER_URL`'s is; `recordPath`, the file of its address book's record, a fresh one unless said;
@@ -105,6 +132,12 @@ type ApproveProps = {
 
 export type {
   AddressBookContext,
+  FailNextProps,
+  FakeChains,
+  RefuseProps,
+  SetReceiptOnSignProps,
+  SetReceiptProps,
+  TransactionRequestProps,
   ApprovalProps,
   ApproveProps,
   AsterApprovalProps,

@@ -48,6 +48,10 @@ async function verify({ address, payload, signature }: VerifyProps): Promise<boo
   if (payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE) {
     return verifyMessage({ address, message: payload.message, signature })
   }
+  // A transaction's hash: the real service reads it from its chain, which this fake doesn't reach.
+  if (payload.kind === SignaturePayloadKind.TRANSACTION) {
+    return /^0x[0-9a-fA-F]{64}$/.test(signature)
+  }
   if (payload.kind !== SignaturePayloadKind.TYPED_DATA) {
     return false
   }
@@ -188,7 +192,7 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
       if (signFailuresLeft <= 0) {
         failure = null
       }
-      return json({ body: { error: failed.error }, status: failed.status })
+      return json({ body: { error: failed.error, ...(failed.code === undefined ? {} : { code: failed.code }) }, status: failed.status })
     }
     found.state = SignatureRequestState.SIGNED
     const submission = { requestId: id, address: user.address, signature: body.signature }

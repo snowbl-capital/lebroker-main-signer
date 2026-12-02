@@ -6,8 +6,8 @@ import type { SignPayloadProps } from "./types"
 /**
  * Main signs a payload the allowlist accepted, as the browser's wallet would: a personal message as it is, typed data
  * with its integers bigints again, on the one chain its allowlist names and never another (the web's `signPayload`,
- * without the wallet's connection and chain switch, which a key in hand doesn't have). A transaction is never sent:
- * this signer reaches no chain, and the request is the user's wallet's.
+ * without the wallet's connection and chain switch, which a key in hand doesn't have). A transaction isn't signed
+ * here: Main's wallet sends it (`walletChains`), and its hash is the request's answer.
  */
 async function signPayload({ account, payload, chainId }: SignPayloadProps): Promise<Hex> {
   if (payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE) {

@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto"
 import { readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { getAddress, recoverTypedDataAddress, type Address } from "viem"
+import { POLYGON_USDC } from "@lamarge/sdk/direct"
+import { CHAINS } from "@lamarge/sdk/protocol"
+import { encodeFunctionData, erc20Abi, getAddress, recoverTypedDataAddress, type Address } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { openAddressBookRecord } from "../addressBookRecord/addressBookRecord"
 import { createApiClient } from "../api/api"
@@ -30,9 +32,16 @@ import { AsterAgentKind, HYPERLIQUID_CCTP_DOMAINS } from "../lebroker/venues/mod
 import { FAKE_FUTURE_KIND } from "../testing/fakeApi/constants"
 import { createFakeApi } from "../testing/fakeApi/fakeApi"
 import type { FakeApi } from "../testing/fakeApi/types"
+import { ApiRefusalCode } from "../lebroker/web/enums"
+import { UNSEEN_RETRY_MS } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/constants"
+import type { SignatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
+import { openSentTransactions } from "../sentTransactions/sentTransactions"
+import { ChainRefusalReason } from "../walletChains/enums"
+import type { TransactionCall } from "../walletChains/types"
 import {
   approvalRequest,
   asterApprovalRequest,
+  fakeChains,
   fakeUserOf,
   lighterWithdrawalRequest,
   logCollector,
@@ -40,7 +49,7 @@ import {
   requestOf,
   transferRequest,
 } from "../testing/fixtures/fixtures"
-import type { ApproveProps, SetUpProps } from "../testing/fixtures/types"
+import type { ApproveProps, SetUpProps, TransactionRequestProps } from "../testing/fixtures/types"
 import { WalletKey } from "../wallets/wallets"
 import {
   DEPOSIT_ADDRESS_CACHE_MS,
@@ -108,17 +117,21 @@ async function setUp({
   const origin = appOrigin ?? api.url.origin
   const deployment = new URL(origin).host
   const client = createApiClient({ baseUrl: api.url, wallet, chainId: null, log: logs.log })
+  const chains = fakeChains()
+  const sentPath = recordFile()
   const signer = createWalletSigner({
     wallet,
     client,
     chainId: null,
     appOrigin: origin,
     record: await openAddressBookRecord({ path: recordPath, deployment }),
+    chains,
+    sent: await openSentTransactions({ path: sentPath }),
     log: logs.log,
     timers,
     ...(now === undefined ? {} : { now }),
   })
-  return { key, wallet, user, api, logs, timers, signer, mainId: `${userId}-main`, deployment, recordPath }
+  return { key, wallet, user, api, logs, timers, signer, mainId: `${userId}-main`, deployment, recordPath, chains, sentPath }
 }
 
 /** Main's address-book entry naming these addresses, listed by the service; its message. */
@@ -508,6 +521,8 @@ describe("Main's address book (lebroker's D70)", () => {
       chainId: null,
       appOrigin: ctx.api.url.origin,
       record: await openAddressBookRecord({ path: ctx.recordPath, deployment: ctx.deployment }),
+      chains: fakeChains(),
+      sent: await openSentTransactions({ path: recordFile() }),
       log: ctx.logs.log,
       timers: manualTimers(),
     })
@@ -599,21 +614,6 @@ describe("Main's address book (lebroker's D70)", () => {
       { requestId: "book-9", reason: SignerRefusal.ADDRESS_BOOK_ENTRY },
       { requestId: "book-10", reason: SignerRefusal.ADDRESS_BOOK_ENTRY },
     ])
-  })
-
-  test("sends no transaction: a request for one is refused before the allowlist and told to lebroker, for the user's wallet", async () => {
-    const ctx = await setUp()
-    const asked = requestOf({ id: "send-1", accountId: ctx.mainId, kind: SignatureRequestKind.LAMARGE_MOVE, message: "unused" })
-    ctx.api.addRequest({
-      userId: ctx.user.id,
-      request: {
-        ...asked,
-        payload: { kind: SignaturePayloadKind.TRANSACTION, transaction: { chainId: 137, to: STRANGER, data: "0x" } },
-      },
-    })
-    await ctx.signer.pass()
-    expect(ctx.api.submissions).toHaveLength(0)
-    expect(ctx.api.declines).toEqual([{ requestId: "send-1", reason: SignerRefusal.TRANSACTION }])
   })
 
   test("a read that fails decides nothing: a transfer is neither signed nor declined, the rest is signed, and it's logged once", async () => {
@@ -1136,6 +1136,7 @@ describe("several wallets", () => {
     const logs = logCollector()
     // One record for every wallet, as the process keeps it.
     const record = await openAddressBookRecord({ path: recordFile(), deployment: api.url.host })
+    const sent = await openSentTransactions({ path: recordFile() })
     const signers = wallets.map(wallet =>
       createWalletSigner({
         wallet,
@@ -1143,6 +1144,8 @@ describe("several wallets", () => {
         chainId: null,
         appOrigin: api.url.origin,
         record,
+        chains: fakeChains(),
+        sent,
         log: logs.log,
         timers: manualTimers(),
       }),
@@ -1454,5 +1457,153 @@ describe("a request too unreadable to name", () => {
     expect(ctx.logs.read().filter(line => line.stage === StreamStage.RELEASED)).toEqual([])
     expect(ctx.logs.read().filter(line => line.event === LogEvent.UNREADABLE)).toEqual([])
     await ctx.signer.stop()
+  })
+})
+
+/** A move's deposit approval on Polygon that the allowlist accepts: Polygon's native USDC, to LaMarge's pinned escrow. */
+function approvalCall(): TransactionCall {
+  const chain = CHAINS["polymarket"]
+  if (chain === undefined) {
+    throw new Error("missing chain")
+  }
+  const data = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [getAddress(chain.escrow), 10_000_000n] })
+  return { chainId: chain.id, to: getAddress(POLYGON_USDC), data }
+}
+
+/** A LaMarge move's request that Main's wallet send `transaction`. */
+function transactionRequest({ id, accountId, transaction }: TransactionRequestProps): SignatureRequestView {
+  const asked = requestOf({ id, accountId, kind: SignatureRequestKind.LAMARGE_MOVE, message: "unused" })
+  return { ...asked, payload: { kind: SignaturePayloadKind.TRANSACTION, transaction } }
+}
+
+describe("a transaction Main's wallet is asked to send", () => {
+  test("is sent once, exactly as asked, when the allowlist accepts it, and its hash is lebroker's answer", async () => {
+    const ctx = await setUp()
+    const call = approvalCall()
+    ctx.api.addRequest({ userId: ctx.user.id, request: transactionRequest({ id: "tx-1", accountId: ctx.mainId, transaction: call }) })
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toEqual([call])
+    const hash = ctx.chains.broadcasts[0]
+    expect(ctx.chains.broadcasts).toHaveLength(1)
+    expect(ctx.api.submissions).toEqual([{ requestId: "tx-1", address: ctx.wallet.info.address, signature: hash ?? "0x" }])
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SENT)).toMatchObject([{ requestId: "tx-1", hash, chainId: call.chainId }])
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SIGNED)).toMatchObject([{ requestId: "tx-1", hash }])
+    // Kept on disk until its receipt is seen.
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toMatchObject({ transactions: [{ requestId: "tx-1", hash }] })
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toHaveLength(1)
+  })
+
+  test("is never sent when the allowlist refuses it, and the refusal is told to lebroker", async () => {
+    const ctx = await setUp()
+    const call = { ...approvalCall(), to: STRANGER }
+    ctx.api.addRequest({ userId: ctx.user.id, request: transactionRequest({ id: "tx-2", accountId: ctx.mainId, transaction: call }) })
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toHaveLength(0)
+    expect(ctx.api.submissions).toHaveLength(0)
+    expect(ctx.api.declines.map(own => own.requestId)).toEqual(["tx-2"])
+  })
+
+  test("is left to the browser, nothing sent, when its chain has no RPC here or Main's wallet lacks its gas", async () => {
+    const ctx = await setUp()
+    ctx.chains.refuse({ reason: ChainRefusalReason.NO_GAS })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-3", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.chains.broadcasts).toHaveLength(0)
+    expect(ctx.api.declines).toEqual([{ requestId: "tx-3", reason: `${ChainRefusalReason.NO_GAS} 137` }])
+  })
+
+  test("its hash lebroker doesn't see on chain yet is reported again, the same, a few seconds apart, never sent twice", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.failNextSign({ status: 409, error: "Your transaction isn't on chain yet", code: ApiRefusalCode.TRANSACTION_UNSEEN, times: 2 })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-4", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    // Too soon: not reported again before its wait ends.
+    await ctx.signer.pass()
+    expect(ctx.api.calls.filter(call => call.endsWith("/sign"))).toHaveLength(1)
+    clock += UNSEEN_RETRY_MS
+    await ctx.signer.pass()
+    clock += UNSEEN_RETRY_MS
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.signature)).toEqual(ctx.chains.broadcasts)
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.api.declines).toHaveLength(0)
+  })
+
+  test("sent before a restart, its hash is reported again from the record, never a second transaction", async () => {
+    const ctx = await setUp()
+    ctx.api.failNextSign({ status: 503, error: "Unavailable" })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-5", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toHaveLength(0)
+    const chains = fakeChains()
+    const restarted = createWalletSigner({
+      wallet: ctx.wallet,
+      client: createApiClient({ baseUrl: ctx.api.url, wallet: ctx.wallet, chainId: null, log: ctx.logs.log }),
+      chainId: null,
+      appOrigin: ctx.api.url.origin,
+      record: await openAddressBookRecord({ path: ctx.recordPath, deployment: ctx.deployment }),
+      chains,
+      sent: await openSentTransactions({ path: ctx.sentPath }),
+      log: ctx.logs.log,
+      timers: manualTimers(),
+    })
+    await restarted.pass()
+    expect(chains.signed).toHaveLength(0)
+    expect(ctx.api.submissions.map(own => own.signature)).toEqual(ctx.chains.broadcasts)
+    // Sent again as it was signed, which a chain that has it already takes as known.
+    expect(chains.broadcasts).toEqual(ctx.chains.broadcasts)
+  })
+
+  test("one at a time on a chain: the next waits until the one before is mined, which is logged and dropped from the record", async () => {
+    const ctx = await setUp()
+    const call = approvalCall()
+    ctx.api.addRequest({ userId: ctx.user.id, request: transactionRequest({ id: "tx-6", accountId: ctx.mainId, transaction: call }) })
+    ctx.api.addRequest({ userId: ctx.user.id, request: transactionRequest({ id: "tx-7", accountId: ctx.mainId, transaction: call }) })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["tx-6"])
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toHaveLength(1)
+    ctx.chains.setReceipt({ hash: ctx.chains.broadcasts[0] ?? "0x", receipt: { reverted: false } })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["tx-6", "tx-7"])
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.MINED)).toMatchObject([{ requestId: "tx-6" }])
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toEqual({ transactions: [expect.objectContaining({ requestId: "tx-7" })] })
+  })
+
+  test("its hash refused, it's left to the browser with its hash, told it failed on chain when it reverted, never sent again", async () => {
+    const ctx = await setUp()
+    ctx.api.failNextSign({ status: 400, error: "This signature isn't Main's", times: 2 })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-8", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    expect(ctx.api.declines).toEqual([{ requestId: "tx-8", reason: `${SignerRefusal.SENT_UNTAKEN} ${hash}: This signature isn't Main's` }])
+
+    // Mined and reverted by its chain before lebroker read it: told so, rather than in lebroker's words.
+    ctx.chains.setReceiptOnSign({ receipt: { reverted: true } })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-9", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    ctx.chains.setReceipt({ hash, receipt: { reverted: false } })
+    await ctx.signer.pass()
+    const reverted = ctx.chains.broadcasts[1] ?? "0x"
+    expect(ctx.api.declines.at(-1)).toEqual({ requestId: "tx-9", reason: `${SignerRefusal.REVERTED} ${reverted}` })
+    await ctx.signer.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.REVERTED)).toMatchObject([{ requestId: "tx-9", hash: reverted }])
+    expect(ctx.chains.signed).toHaveLength(2)
   })
 })

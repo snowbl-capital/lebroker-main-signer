@@ -1,3 +1,4 @@
+import type { Hex } from "viem"
 import type { AddressBookRecord } from "../addressBookRecord/types"
 import type { AddressBookList, AgentNames, ApiClient, Session, UnreadableAccount, UnreadableRequest } from "../api/types"
 import type { ItemIssue } from "../helpers/readItems/types"
@@ -5,8 +6,10 @@ import type { LoggedRequest, Logger } from "../log/types"
 import type { SignatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
 import type { AccountView, SharedAccountView } from "../lebroker/web/types"
 import type { ReadDepositAddress } from "../signableRequest/types"
+import type { SentTransactions } from "../sentTransactions/types"
+import type { TransactionCall, WalletChains } from "../walletChains/types"
 import type { WalletKey } from "../wallets/wallets"
-import type { PassOutcome, ReadSubject } from "./enums"
+import type { FailedStep, PassOutcome, ReadSubject } from "./enums"
 
 type EveryProps = { ms: number; run: () => void }
 
@@ -35,6 +38,10 @@ type CreateWalletSignerProps = {
    * them, never takes from them. Shared by every wallet's signer.
    */
   record: AddressBookRecord
+  /** Main's wallet on the chains its transactions go to: signed with its key, sent, followed to their receipt. */
+  chains: WalletChains
+  /** The transactions this signer sent for Main, kept across restarts so none is sent twice. Shared by every wallet's signer. */
+  sent: SentTransactions
   log: Logger
   timers?: Timers
   now?: () => number
@@ -62,7 +69,23 @@ type HandleProps = {
   session: Session
   /** This deployment's agents' names, as its deployment.js gives them to the web. */
   agentNames: AgentNames
+  /** The chains where a transaction this signer sent isn't mined yet: the next one there waits. Added to as one is sent. */
+  busy: Set<number>
 }
+
+/** A request's transaction, as the allowlist accepted it, and the chains where one sent before isn't mined yet. */
+type TransactionOfProps = { request: SignatureRequestView; transaction: TransactionCall; logged: LoggedRequest; busy: Set<number> }
+
+/** `step`: signing the transaction, or sending it to its chain. */
+type FailedTransactionProps = { id: string; error: unknown; logged: LoggedRequest; step: FailedStep }
+
+/** A transaction's hash lebroker didn't take, and its refusal. */
+type PostRefusedProps = { id: string; hash: Hex; error: unknown; logged: LoggedRequest }
+
+type WaitsStillProps = { id: string }
+
+/** The requests lebroker lists as waiting now, by id. */
+type FollowSentProps = { waiting: ReadonlySet<string> }
 
 /**
  * The entries as the service lists them; the wallet's own address, the Main each must name and be signed by; and the
@@ -157,6 +180,8 @@ export type {
   CreateWalletSignerProps,
   DeclineProps,
   DeclineUnreadableProps,
+  FailedTransactionProps,
+  FollowSentProps,
   DepositAddressReader,
   GiveUpProps,
   KeptReadFailureProps,
@@ -169,6 +194,9 @@ export type {
   NoteRateLimitProps,
   OnReadFailure,
   OutcomeOfProps,
+  PostRefusedProps,
+  TransactionOfProps,
+  WaitsStillProps,
   ReadFailureProps,
   RequestReadProps,
   StatusOfProps,

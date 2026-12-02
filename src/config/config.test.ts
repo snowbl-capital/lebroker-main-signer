@@ -64,3 +64,37 @@ describe("MAIN_CHAIN_ID", () => {
     expect(() => read({ LEBROKER_URL: "http://127.0.0.1:8190", MAIN_CHAIN_ID: "0x1" })).toThrow(ConfigError.CHAIN_ID_MALFORMED)
   })
 })
+
+describe("MAIN_RPC_URLS", () => {
+  test("names an RPC by chain, https anywhere and plain http on this machine only, none by default", () => {
+    expect(read({ LEBROKER_URL: "http://127.0.0.1:8190" }).rpcUrls.size).toBe(0)
+    const urls = read({
+      LEBROKER_URL: "http://127.0.0.1:8190",
+      MAIN_RPC_URLS: "137=https://polygon.example/rpc/key, 42161=http://127.0.0.1:8545",
+    })
+    expect([...urls.rpcUrls]).toEqual([
+      [137, "https://polygon.example/rpc/key"],
+      [42161, "http://127.0.0.1:8545/"],
+    ])
+  })
+
+  test("refuses an entry that doesn't read, a chain named twice, or plain http elsewhere, never quoting the address", () => {
+    const env = { LEBROKER_URL: "http://127.0.0.1:8190" }
+    expect(() => read({ ...env, MAIN_RPC_URLS: "polygon=https://polygon.example" })).toThrow(ConfigError.RPC_URL_ENTRY_MALFORMED)
+    expect(() => read({ ...env, MAIN_RPC_URLS: "https://polygon.example" })).toThrow(ConfigError.RPC_URL_ENTRY_MALFORMED)
+    expect(() => read({ ...env, MAIN_RPC_URLS: "137=https://a.example,137=https://b.example" })).toThrow(
+      `${ConfigError.RPC_URLS_MALFORMED} 137`,
+    )
+    expect(() => read({ ...env, MAIN_RPC_URLS: "137=http://secret-key.example" })).toThrow(`${ConfigError.RPC_URLS_MALFORMED} 137`)
+    expect(() => read({ ...env, MAIN_RPC_URLS: "137=http://secret-key.example" })).not.toThrow("secret-key")
+  })
+})
+
+describe("MAIN_TRANSACTIONS_FILE", () => {
+  test("is the key folder's transactions.json unless said, `~` read as the home folder", () => {
+    expect(read({ LEBROKER_URL: "http://127.0.0.1:8190" }).transactionsFile).toBe(join(HOME, "wts", "transactions.json"))
+    expect(read({ LEBROKER_URL: "http://127.0.0.1:8190", MAIN_TRANSACTIONS_FILE: "~/signer/sent.json" }).transactionsFile).toBe(
+      join(HOME, "signer", "sent.json"),
+    )
+  })
+})
