@@ -1,13 +1,18 @@
+import type { Hex } from "viem"
+import { ApiError } from "../api/errors"
 import { readEvents } from "../eventStream/eventStream"
 import { issuesText } from "../helpers/readItems/readItems"
 import { LogEvent, StreamStage } from "../log/enums"
 import { approvedRecipientsOf, withinClock } from "../lebroker/accounts/addressBookMessage/addressBookMessage"
-import { AccountKind, SignaturePayloadKind, SignatureRequestState } from "../lebroker/accounts/model"
+import { AccountKind, SignaturePayloadKind, SignatureRequestKind, SignatureRequestState } from "../lebroker/accounts/model"
+import { ApiRefusalCode } from "../lebroker/web/enums"
+import { UNSEEN_RETRY_MS, UNSEEN_TRIES } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/constants"
 import { attestedOf, checkAttestedTake } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/utils"
 import { SignableRefusal } from "../signableRequest/enums"
 import { signableRequest } from "../signableRequest/signableRequest"
 import type { Signable } from "../signableRequest/types"
 import { signPayload } from "../signPayload/signPayload"
+import { ChainRefusal } from "../walletChains/errors"
 import {
   MAX_BLIND_PASSES,
   MAX_DECLINE_REASON,
@@ -22,12 +27,14 @@ import {
   STREAM_RETRY_MAX_MS,
   UNKNOWN_KIND,
 } from "./constants"
-import { FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
+import { FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal } from "./enums"
 import type {
   AfterPassProps,
   CreateWalletSignerProps,
   DeclineProps,
   DeclineUnreadableProps,
+  FailedTransactionProps,
+  FollowSentProps,
   ForgetProps,
   GiveUpProps,
   HandleProps,
@@ -35,6 +42,9 @@ import type {
   LogUnreadableAccountsProps,
   NoteRateLimitProps,
   OutcomeOfProps,
+  PostRefusedProps,
+  TransactionOfProps,
+  WaitsStillProps,
   WalletSigner,
 } from "./types"
 import {
@@ -64,6 +74,8 @@ function createWalletSigner({
   chainId,
   appOrigin,
   record,
+  chains,
+  sent,
   log,
   timers = runtimeTimers,
   now = Date.now,
@@ -85,6 +97,15 @@ function createWalletSigner({
   // Refusals told to lebroker since the stream last opened: told again after, as lebroker keeps them in memory only.
   const declined = new Set<string>()
   const attempts = new Map<string, number>()
+  // Tries of a transaction that failed before its hash went to lebroker, by request: signing it, or sending it.
+  const transactionAttempts = new Map<string, number>()
+  // Reports of a transaction's hash lebroker didn't see on chain yet (`TRANSACTION_UNSEEN`), by request.
+  const unseenReports = new Map<string, number>()
+  // Transactions this run sent to their chain, by request: each sent once, its hash reported again as often as needed.
+  const broadcast = new Set<string>()
+  // Main's transactions whose receipt was told to the logs, and those its chain reverted, by request: told once.
+  const receiptsTold = new Set<string>()
+  const reverted = new Set<string>()
   const readDepositAddress = createDepositAddressReader({
     address: wallet.info.address,
     client,
@@ -146,9 +167,11 @@ function createWalletSigner({
     if (asksAddressBookEntry({ request })) {
       return { ok: false, refusal: SignerRefusal.ADDRESS_BOOK_ENTRY }
     }
-    // A transaction is sent and its gas paid, on a chain this signer never reaches: left to the user's wallet.
-    if (request.payload.kind === SignaturePayloadKind.TRANSACTION) {
-      return { ok: false, refusal: SignerRefusal.TRANSACTION }
+    // A transaction sent already, once the allowlist accepted it: its hash is reported, whatever a later check would say,
+    // as one refused now would be left to the browser, which might send a second.
+    const kept = sent.get({ main: wallet.info.address, requestId: request.id })
+    if (request.payload.kind === SignaturePayloadKind.TRANSACTION && kept !== undefined) {
+      return { ok: true, summary: { action: SignerAction.SENT_BEFORE, lines: [], chainId: kept.chainId } }
     }
     let attested
     try {
@@ -201,17 +224,52 @@ function createWalletSigner({
       await decline({ id: request.id, reason: signable.refusal, logged })
       return false
     }
-    let signature
-    try {
-      signature = await signPayload({ account: wallet.account(), payload: request.payload, chainId: signable.summary.chainId })
-    } catch (error) {
-      log({ event: LogEvent.FAILED, wallet: wallet.info, request: logged, fields: { step: FailedStep.SIGN, error: errorText({ error }) } })
-      await giveUp({ id: request.id, reason: SignerRefusal.SIGN_FAILED, logged })
-      return false
+    let signature: Hex
+    const payload = request.payload
+    const transaction = payload.kind === SignaturePayloadKind.TRANSACTION
+    if (payload.kind === SignaturePayloadKind.TRANSACTION) {
+      // Main's wallet sends what the allowlist accepted, exactly as asked: its hash is what lebroker takes as its answer.
+      const hash = await transactionOf({ request, transaction: payload.transaction, logged, busy: props.busy })
+      if (hash === null) {
+        return false
+      }
+      signature = hash
+    } else {
+      try {
+        signature = await signPayload({ account: wallet.account(), payload, chainId: signable.summary.chainId })
+      } catch (error) {
+        log({
+          event: LogEvent.FAILED,
+          wallet: wallet.info,
+          request: logged,
+          fields: { step: FailedStep.SIGN, error: errorText({ error }) },
+        })
+        await giveUp({ id: request.id, reason: SignerRefusal.SIGN_FAILED, logged })
+        return false
+      }
     }
     try {
       await client.sign({ id: request.id, signature })
     } catch (error) {
+      // A hash lebroker doesn't see on chain yet: just sent, the same hash is reported again a few seconds apart.
+      if (transaction && error instanceof ApiError && error.code === ApiRefusalCode.TRANSACTION_UNSEEN) {
+        const reports = (unseenReports.get(request.id) ?? 0) + 1
+        unseenReports.set(request.id, reports)
+        const retry = reports < UNSEEN_TRIES
+        log({
+          event: LogEvent.FAILED,
+          wallet: wallet.info,
+          request: logged,
+          fields: { step: FailedStep.SEND, error: errorText({ error }), hash: signature, attempt: reports, retry },
+        })
+        if (retry) {
+          retryPending = true
+          notBefore.set(request.id, now() + UNSEEN_RETRY_MS)
+          return false
+        }
+        await postRefused({ id: request.id, hash: signature, error, logged })
+        return false
+      }
       const attempt = (attempts.get(request.id) ?? 0) + 1
       attempts.set(request.id, attempt)
       noteRateLimit({ error })
@@ -243,18 +301,192 @@ function createWalletSigner({
         return true
       }
       // Refused, or failed time and again: the browser's, told so in lebroker's words, rather than left silent.
+      if (transaction) {
+        await postRefused({ id: request.id, hash: signature, error, logged })
+        return false
+      }
       await giveUp({ id: request.id, reason: `${SignerRefusal.SEND_REFUSED} ${errorText({ error })}`, logged })
       return false
     }
     done.add(request.id)
     forget({ id: request.id })
+    unseenReports.delete(request.id)
     log({
       event: LogEvent.SIGNED,
       wallet: wallet.info,
       request: logged,
-      fields: { action: signable.summary.action, chainId: signable.summary.chainId },
+      fields: { action: signable.summary.action, chainId: signable.summary.chainId, ...(transaction ? { hash: signature } : {}) },
     })
     return false
+  }
+
+  /**
+   * The hash of Main's transaction for a request: the one sent already, by this run or one before it, kept on disk
+   * (`sent`), never a second one; or, the request read again as still waiting just before, Main's transaction signed
+   * with its key, kept on disk, then sent. One at a time per chain: while one sent before isn't mined, the next waits for
+   * a later pass, as a deposit's gas estimate needs its approval mined. Null when there's nothing to report this pass:
+   * it waits, or it was declined.
+   */
+  async function transactionOf({ request, transaction, logged, busy }: TransactionOfProps): Promise<Hex | null> {
+    const main = wallet.info.address
+    let kept = sent.get({ main, requestId: request.id })
+    if (kept === undefined) {
+      if (busy.has(transaction.chainId)) {
+        retryPending = true
+        return null
+      }
+      // Read again just before anything is sent: one settled, put off or expired meanwhile is left alone.
+      if (!(await waitsStill({ id: request.id }))) {
+        return null
+      }
+      let signed
+      try {
+        signed = await chains.sign(transaction)
+      } catch (error) {
+        if (error instanceof ChainRefusal) {
+          if (!refused.has(request.id)) {
+            refused.add(request.id)
+            log({ event: LogEvent.REFUSED, wallet: wallet.info, request: logged, fields: { reason: error.message } })
+          }
+          // Never sent here later, once the browser may have sent it: given up for good.
+          await giveUp({ id: request.id, reason: error.message, logged })
+          return null
+        }
+        return await failedTransaction({ id: request.id, error, logged, step: FailedStep.TRANSACTION })
+      }
+      kept = { main, requestId: request.id, chainId: transaction.chainId, hash: signed.hash, raw: signed.raw }
+      try {
+        // On disk before it's sent: a restart then reports this hash, and never sends a second transaction.
+        await sent.keep({ transaction: kept })
+      } catch (error) {
+        log({
+          event: LogEvent.FAILED,
+          wallet: wallet.info,
+          request: logged,
+          fields: { step: FailedStep.RECORD, error: errorText({ error }) },
+        })
+        retryPending = true
+        return null
+      }
+    }
+    busy.add(kept.chainId)
+    if (!broadcast.has(request.id)) {
+      try {
+        await chains.broadcast(kept)
+      } catch (error) {
+        return await failedTransaction({ id: request.id, error, logged, step: FailedStep.BROADCAST })
+      }
+      broadcast.add(request.id)
+      log({ event: LogEvent.SENT, wallet: wallet.info, request: logged, fields: { hash: kept.hash, chainId: kept.chainId } })
+    }
+    return kept.hash
+  }
+
+  /**
+   * A transaction that failed before its hash went to lebroker, signing it or sending it to its chain: tried again on
+   * the next passes, `MAX_SEND_ATTEMPTS` times in all, then the browser's. One that never reached its chain by then is
+   * dropped from the record, so the browser's wallet may send it.
+   */
+  async function failedTransaction({ id, error, logged, step }: FailedTransactionProps): Promise<null> {
+    const attempt = (transactionAttempts.get(id) ?? 0) + 1
+    transactionAttempts.set(id, attempt)
+    const retry = attempt < MAX_SEND_ATTEMPTS
+    log({ event: LogEvent.FAILED, wallet: wallet.info, request: logged, fields: { step, error: errorText({ error }), attempt, retry } })
+    if (retry) {
+      retryPending = true
+      return null
+    }
+    transactionAttempts.delete(id)
+    await sent.forget({ main: wallet.info.address, requestId: id }).catch((cause: unknown) => {
+      log({
+        event: LogEvent.FAILED,
+        wallet: wallet.info,
+        request: logged,
+        fields: { step: FailedStep.RECORD, error: errorText({ error: cause }) },
+      })
+    })
+    await giveUp({ id, reason: SignerRefusal.TRANSACTION_FAILED, logged })
+    return null
+  }
+
+  /**
+   * lebroker didn't take the hash of a transaction this signer sent: the browser's, told the hash so the user checks it
+   * before sending another; told it failed on chain, rather than lebroker's words, when its receipt says it reverted.
+   */
+  async function postRefused({ id, hash, error, logged }: PostRefusedProps): Promise<void> {
+    unseenReports.delete(id)
+    // lebroker refuses a reverted transaction's hash as not Main's: its receipt, read now, says what happened.
+    const kept = sent.get({ main: wallet.info.address, requestId: id })
+    const receipt = kept === undefined ? null : await chains.receipt({ chainId: kept.chainId, hash }).catch(() => null)
+    const failed = reverted.has(id) || receipt?.reverted === true
+    const reason = failed ? `${SignerRefusal.REVERTED} ${hash}` : `${SignerRefusal.SENT_UNTAKEN} ${hash}: ${errorText({ error })}`
+    await giveUp({ id, reason, logged })
+  }
+
+  /** Whether lebroker lists a request as still waiting, read again now; a read that fails says no, for now. */
+  async function waitsStill({ id }: WaitsStillProps): Promise<boolean> {
+    try {
+      const listed = await client.signatureRequests()
+      return listed.requests.some(
+        request => request.id === id && request.state === SignatureRequestState.WAITING && Date.parse(request.expiresAt) > now(),
+      )
+    } catch (error) {
+      logReadFailed({ subject: ReadSubject.REQUESTS, error })
+      retryPending = true
+      return false
+    }
+  }
+
+  /**
+   * Main's transactions this signer sent, followed to their receipt at each pass: a mined one is told to the logs once,
+   * mined or reverted, and dropped from the record once lebroker took its hash or no longer lists its request as
+   * waiting. The chains where one isn't mined yet, or can't be read: the next transaction there waits.
+   */
+  async function followSent({ waiting }: FollowSentProps): Promise<Set<number>> {
+    const busy = new Set<number>()
+    for (const kept of sent.sentOf({ main: wallet.info.address })) {
+      const logged = { id: kept.requestId, kind: SignatureRequestKind.LAMARGE_MOVE, venue: null }
+      let receipt
+      try {
+        receipt = await chains.receipt({ chainId: kept.chainId, hash: kept.hash })
+      } catch (error) {
+        log({
+          event: LogEvent.FAILED,
+          wallet: wallet.info,
+          request: logged,
+          fields: { step: FailedStep.RECEIPT, error: errorText({ error }) },
+        })
+        busy.add(kept.chainId)
+        continue
+      }
+      if (receipt === null) {
+        busy.add(kept.chainId)
+        continue
+      }
+      if (!receiptsTold.has(kept.requestId)) {
+        receiptsTold.add(kept.requestId)
+        if (receipt.reverted) {
+          reverted.add(kept.requestId)
+        }
+        log({
+          event: receipt.reverted ? LogEvent.REVERTED : LogEvent.MINED,
+          wallet: wallet.info,
+          request: logged,
+          fields: { hash: kept.hash, chainId: kept.chainId },
+        })
+      }
+      if (done.has(kept.requestId) || !waiting.has(kept.requestId)) {
+        await sent.forget({ main: wallet.info.address, requestId: kept.requestId }).catch((error: unknown) => {
+          log({
+            event: LogEvent.FAILED,
+            wallet: wallet.info,
+            request: logged,
+            fields: { step: FailedStep.RECORD, error: errorText({ error }) },
+          })
+        })
+      }
+    }
+    return busy
   }
 
   /** Gives a request up for good: never signed, declined now and on each stream after. */
@@ -420,6 +652,8 @@ function createWalletSigner({
     const waiting = listed.requests.filter(
       request => request.state === SignatureRequestState.WAITING && Date.parse(request.expiresAt) > now() && !done.has(request.id),
     )
+    // Main's transactions sent before, followed to their receipt: a chain where one isn't mined yet holds the next.
+    const busy = await followSent({ waiting: new Set(waiting.map(request => request.id)) })
     const session = client.session()
     if (waiting.length === 0 || session === null) {
       return outcomeOf({ blind })
@@ -465,7 +699,7 @@ function createWalletSigner({
         await decline({ id: request.id, reason, logged: { id: request.id, kind: request.kind, venue: request.venue } })
         continue
       }
-      const held = await handle({ request, accounts: read.accounts, shared: read.shared, approved, session, agentNames })
+      const held = await handle({ request, accounts: read.accounts, shared: read.shared, approved, session, agentNames, busy })
       blind ||= held
     }
     return outcomeOf({ blind })

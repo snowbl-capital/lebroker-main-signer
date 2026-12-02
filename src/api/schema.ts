@@ -9,8 +9,8 @@ const sessionBody = z.object({
   expiresAt: z.string(),
 })
 
-/** A refusal's words, as lebroker writes them. */
-const errorBody = z.object({ error: z.string() })
+/** A refusal's words, as lebroker writes them, and its code where it gives one. */
+const errorBody = z.object({ error: z.string(), code: z.string().optional() })
 
 /**
  * The requests' list, each request read on its own after (`signatureRequestView`): one of a shape this signer doesn't

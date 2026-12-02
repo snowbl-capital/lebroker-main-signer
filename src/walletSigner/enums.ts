@@ -4,8 +4,14 @@ enum FailedStep {
   SEND = "send",
   /** Telling lebroker the allowlist refused the request. */
   DECLINE = "decline",
-  /** Writing the address-book entries this signer checked to their file (lebroker's D70). */
+  /** Writing a file this signer keeps: the address-book entries it checked (lebroker's D70), or the transactions it sent. */
   RECORD = "record",
+  /** Signing Main's transaction: its nonce, gas and fees read from its chain. */
+  TRANSACTION = "transaction",
+  /** Sending Main's signed transaction to its chain. */
+  BROADCAST = "broadcast",
+  /** Reading a sent transaction's receipt. */
+  RECEIPT = "receipt",
 }
 
 /** What a failed read was reading, as its log line says. */
@@ -60,8 +66,6 @@ enum HttpStatus {
 enum SignerRefusal {
   /** Only the user approves a recipient, in their wallet (lebroker's D70): never this signer, whatever the request says. */
   ADDRESS_BOOK_ENTRY = "This request asks Main to sign an address book entry: only you approve a recipient, in your wallet.",
-  /** A transaction Main's wallet sends and pays the gas of: this signer signs, and sends nothing on a chain. */
-  TRANSACTION = "This request asks Main's wallet to send a transaction: this signer sends none, so it's yours to send in your wallet.",
   /**
    * A request of a shape this signer doesn't read: a kind, a field or a value lebroker added since. Never signed; the
    * fields that didn't read follow, paths only.
@@ -71,6 +75,18 @@ enum SignerRefusal {
   SIGN_FAILED = "This signer couldn't sign this request, so it's yours to sign or not in your browser.",
   /** lebroker refused the signature, or failed to take it time and again: its words follow. */
   SEND_REFUSED = "lebroker didn't take this signer's signature, so it's yours to sign or not in your browser:",
+  /** Main's transaction couldn't be signed or reach its chain, time and again: nothing was sent. */
+  TRANSACTION_FAILED = "This signer couldn't send this transaction, so it's yours to send in your wallet: nothing was sent.",
+  /** lebroker didn't take the hash of a transaction this signer sent: the hash, then lebroker's words, follow. */
+  SENT_UNTAKEN = "This signer sent this transaction, but lebroker didn't take its hash: check it on chain before you send another. Hash:",
+  /** The chain reverted the transaction this signer sent: nothing moved. Its hash follows. */
+  REVERTED = "This signer's transaction failed on chain: nothing was moved. Sign it again in your browser to retry. Hash:",
 }
 
-export { FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerRefusal }
+/** What a log line says was signed, where it's no allowlist's summary. */
+enum SignerAction {
+  /** Main's transaction for the request, sent already by this signer, its hash reported again. */
+  SENT_BEFORE = "Main's transaction, sent already",
+}
+
+export { FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal }

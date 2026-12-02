@@ -25,8 +25,8 @@ type AddRequestProps = { userId: string; request: SignatureRequestView }
 
 type UserProps = { userId: string }
 
-/** `times`: how many calls in a row fail so, one by default. */
-type FailSignProps = { status: number; error: string; times?: number }
+/** `times`: how many calls in a row fail so, one by default. `code`: the refusal's code beside its words, none by default. */
+type FailSignProps = { status: number; error: string; times?: number; code?: string }
 
 /**
  * An address-book entry the fake lists, as given, unchecked, as a service gone wrong may list anything: `recipients`, the

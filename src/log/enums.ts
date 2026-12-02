@@ -11,6 +11,12 @@ enum LogEvent {
   /** Reading the waiting requests failed: tried again on the next pass. */
   READ_FAILED = "read-failed",
   SIGNED = "signed",
+  /** Main's transaction sent to its chain: its hash, reported to lebroker next. */
+  SENT = "sent",
+  /** Main's transaction mined: its receipt says it went through. */
+  MINED = "mined",
+  /** Main's transaction mined, and reverted by its chain: nothing moved. Never sent again. */
+  REVERTED = "reverted",
   /** The allowlist refused a request: told once, left for the user to sign or not in the browser. */
   REFUSED = "refused",
   /**

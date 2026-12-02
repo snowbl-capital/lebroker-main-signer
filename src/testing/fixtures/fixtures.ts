@@ -13,7 +13,11 @@ import {
 import { DeploymentEnvironment, Network, VenueId } from "../../lebroker/core/model"
 import { HYPERLIQUID_SEND_DEX, HYPERLIQUID_USDC, hyperliquidAgentName } from "../../lebroker/venues/model"
 import type { SignatureRequestView } from "../../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
+import { keccak256, toHex, type Hex } from "viem"
 import { createLogger } from "../../log/log"
+import { ChainRefusal } from "../../walletChains/errors"
+import type { ChainRefusalReason } from "../../walletChains/enums"
+import type { ReceiptRead, TransactionCall } from "../../walletChains/types"
 import { wire } from "../../signableRequest/testing/fixtures"
 import {
   asterAgentApprovalRequest,
@@ -25,6 +29,7 @@ import type { FakeUser } from "../fakeApi/types"
 import type {
   ApprovalProps,
   AsterApprovalProps,
+  FakeChains,
   FakeUserOfProps,
   LogCollector,
   LoggedLine,
@@ -277,9 +282,58 @@ function manualTimers(): ManualTimers {
   }
 }
 
+/**
+ * Main's wallet on its chains, for tests: each transaction "signed" as its call's bytes, its hash theirs, and "sent" by
+ * being noted; a receipt is none until a test sets it.
+ */
+function fakeChains(): FakeChains {
+  const signed: TransactionCall[] = []
+  const broadcasts: Hex[] = []
+  const receipts = new Map<string, ReceiptRead | null>()
+  let refusal: ChainRefusalReason | null = null
+  let receiptOnSign: ReceiptRead | null = null
+  let failuresLeft = 0
+  return {
+    signed,
+    broadcasts,
+    refuse: ({ reason }) => {
+      refusal = reason
+    },
+    failNextSigns: ({ times }) => {
+      failuresLeft = times
+    },
+    setReceipt: ({ hash, receipt }) => {
+      receipts.set(hash, receipt)
+    },
+    setReceiptOnSign: ({ receipt }) => {
+      receiptOnSign = receipt
+    },
+    sign: call => {
+      if (refusal !== null) {
+        return Promise.reject(new ChainRefusal({ reason: refusal, chainId: call.chainId }))
+      }
+      if (failuresLeft > 0) {
+        failuresLeft -= 1
+        return Promise.reject(new Error("The RPC didn't answer"))
+      }
+      signed.push(call)
+      const raw = toHex(`${String(call.chainId)}:${call.to}:${call.data}:${String(signed.length)}`)
+      const hash = keccak256(raw)
+      receipts.set(hash, receiptOnSign)
+      return Promise.resolve({ hash, raw })
+    },
+    broadcast: ({ hash }) => {
+      broadcasts.push(hash)
+      return Promise.resolve()
+    },
+    receipt: ({ hash }) => Promise.resolve(receipts.get(hash) ?? null),
+  }
+}
+
 export {
   approvalRequest,
   asterApprovalRequest,
+  fakeChains,
   fakeUserOf,
   lighterWithdrawalRequest,
   logCollector,

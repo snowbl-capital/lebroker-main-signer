@@ -19,11 +19,15 @@ import type {
   UnreadableRequestOfProps,
 } from "./types"
 
-/** A refusal's error: lebroker's own words when it gives them, and its status. */
+/** A refusal's error: lebroker's own words when it gives them, its status, and its code where it gives one. */
 async function refusalOf({ response }: ReadOkProps): Promise<ApiError> {
   const answer: unknown = await response.json().catch(() => null)
   const refused = errorBody.safeParse(answer)
-  return new ApiError({ message: refused.success ? refused.data.error : ApiErrorText.FAILED, status: response.status })
+  return new ApiError({
+    message: refused.success ? refused.data.error : ApiErrorText.FAILED,
+    status: response.status,
+    code: refused.success ? (refused.data.code ?? null) : null,
+  })
 }
 
 /**
