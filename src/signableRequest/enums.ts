@@ -151,4 +151,16 @@ enum RelayAction {
   CALL = "Relay bridge: approve or deposit",
 }
 
-export { LaMargeWord, SignStarter, SignSummaryLabel, SignSummaryText, SignableRefusal, RelayAction }
+/** Who a request pays, as its checks read it from the request itself. */
+enum PayeeKind {
+  /** One of the user's accounts, or one shared with them, by the name the checks give it. */
+  ACCOUNT = "account",
+  /** Main itself, the account that signs. */
+  MAIN = "main",
+  /** A venue's deposit address for Main, as the signing side read it from the venue. */
+  DEPOSIT_ADDRESS = "deposit-address",
+  /** An address the checks read but name nothing for: a Relay bridge's recipient, a LaMarge transaction's. */
+  ADDRESS = "address",
+}
+
+export { LaMargeWord, SignStarter, SignSummaryLabel, SignSummaryText, SignableRefusal, RelayAction, PayeeKind }

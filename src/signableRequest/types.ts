@@ -1,3 +1,4 @@
+import type { PayeeKind } from "./enums"
 import type { Attested, Environment } from "@lamarge/sdk/attestation"
 import type { Typed } from "@lamarge/sdk/protocol"
 import type {
@@ -89,9 +90,10 @@ type SummaryLine = { label: string; value: string }
 
 /**
  * What Main signs, decoded from the request itself and never from the service's words: what it does, its terms, and
- * the one chain it's signed on, which the wallet may be switched to; null for a message signed on any chain.
+ * the one chain it's signed on, which the wallet may be switched to; null for a message signed on any chain. `payees`:
+ * who it pays, each where its funds end; none where it pays no one.
  */
-type SignSummary = { action: string; lines: SummaryLine[]; chainId: number | null }
+type SignSummary = { action: string; lines: SummaryLine[]; chainId: number | null; payees?: Payee[] }
 
 /** A request's summary, and its place in a chain of signatures where the request is one of them. */
 type SteppedProps = { summary: SignSummary; step: SignatureStep | undefined }
@@ -453,6 +455,15 @@ type MainLighterTransferProps = { message?: string; lighterAccounts?: ReadonlyMa
 
 type HexTextProps = { text: string }
 
+/**
+ * Who a request pays, read from the request and checked: the address, what it is, and its name where the checks give
+ * one (an account's, a shared one's with its owner, the venue of a deposit address); null otherwise.
+ */
+type Payee = { address: string; kind: PayeeKind; name: string | null }
+
+/** A take's recipient: Main, or the venue deposit address Main signed. */
+type TakePayeeProps = { recipient: string; user: Pick<SessionUser, "address">; depositAddress: ReadDepositAddress | undefined }
+
 export type {
   AllowedChainProps,
   AmountProps,
@@ -554,4 +565,6 @@ export type {
   ValueProps,
   VenueOfProps,
   VenueTakeProps,
+  Payee,
+  TakePayeeProps,
 }

@@ -4,6 +4,7 @@ import { ChainId, VenueId } from "../../../../core/model"
 import { ARBITRUM_USDC } from "../../../../venues/model"
 import { polymarketBridgeAddress } from "../../../helpers/polymarketBridgeAddress/polymarketBridgeAddress"
 import { LIGHTER_TRANSFER_MESSAGE } from "../../../../signer/model"
+import { bridgeLighterAccount } from "../../../../signer/relayPolicy/relayPolicy"
 import { lighterAccountAddresses } from "../../../helpers/lighterAccountAddresses/lighterAccountAddresses"
 import { LAMARGE_DEPLOYMENTS, POLYMARKET_PERPS_WITHDRAW_TYPE } from "../../../../../signableRequest/constants"
 import type { ReadDepositAddress } from "../../../../../signableRequest/types"
@@ -43,27 +44,42 @@ async function depositAddressOf({ request, address }: DepositAddressOfProps): Pr
 }
 
 /**
- * For Main's Lighter transfer, the L1 address that owns each Lighter account its owner message names, read by the
- * browser itself from Lighter just before it signs: Lighter names them by index alone. Nothing for any other request;
- * a read that fails throws: nothing is signed.
+ * The Lighter accounts a request names by index alone: those of Main's Lighter transfer's owner message, or the one a
+ * LaMarge move's Relay bridge delivers to. None for any other request.
  */
-async function lighterAccountsOf({ request }: LighterAccountsOfProps): Promise<ReadonlyMap<number, string> | undefined> {
+function lighterIndexesOf({ request }: LighterAccountsOfProps): number[] {
   const payload = request.payload
+  // A move's Relay bridge into Lighter, paying an account LaMarge names by its index.
+  if (request.kind === SignatureRequestKind.LAMARGE_MOVE && payload.kind !== SignaturePayloadKind.PERSONAL_MESSAGE) {
+    const index = bridgeLighterAccount({ bridge: payload.bridge })
+    return index === undefined ? [] : [index]
+  }
   // Main's transfer to a sub-account, or its fast withdrawal, a transfer to Lighter's pool.
   if (
     (request.kind !== SignatureRequestKind.TRANSFER && request.kind !== SignatureRequestKind.WITHDRAWAL) ||
     request.venue !== VenueId.LIGHTER ||
     payload.kind !== SignaturePayloadKind.PERSONAL_MESSAGE
   ) {
-    return undefined
+    return []
   }
   const read = LIGHTER_TRANSFER_MESSAGE.exec(payload.message)
   if (read === null) {
+    return []
+  }
+  return [Number.parseInt(read[2] ?? "", 16), Number.parseInt(read[3] ?? "", 16)].filter(index => Number.isSafeInteger(index))
+}
+
+/**
+ * The L1 address that owns each Lighter account a request names by index (`lighterIndexesOf`), read by the browser
+ * itself from Lighter just before it signs. Nothing for a request that names none; a read that fails throws: nothing is
+ * signed.
+ */
+async function lighterAccountsOf({ request }: LighterAccountsOfProps): Promise<ReadonlyMap<number, string> | undefined> {
+  const indexes = lighterIndexesOf({ request })
+  if (indexes.length === 0) {
     return undefined
   }
-  return await lighterAccountAddresses({
-    indexes: [Number.parseInt(read[2] ?? "", 16), Number.parseInt(read[3] ?? "", 16)].filter(index => Number.isSafeInteger(index)),
-  })
+  return await lighterAccountAddresses({ indexes })
 }
 
 /**
@@ -134,4 +150,4 @@ function checkAttestedTake({ action, attested }: AttestedTakeProps): void {
   }
 }
 
-export { depositAddressOf, lighterAccountsOf, attestedRequest, attestedOf, checkAttestedTake }
+export { depositAddressOf, lighterAccountsOf, lighterIndexesOf, attestedRequest, attestedOf, checkAttestedTake }

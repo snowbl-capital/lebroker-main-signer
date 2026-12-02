@@ -35,4 +35,56 @@ const PERMIT_TYPES = {
  */
 const PERMIT_VALUE = maxUint256
 
-export { PERMIT_DOMAIN, PERMIT_PRIMARY_TYPE, PERMIT_TYPES, PERMIT_VALUE, TOKEN_ROUTER }
+/**
+ * `RelayParams` as gmx-synthetics' `RelayUtils._getRelayParamsHash` encodes them on GMX's 2.2.1 routers,
+ * `keccak256(abi.encode(...))`, each struct a tuple of its fields in order, the destination chain then the hash of an
+ * ERC-6492 signature's wrapper last: the signature isn't hashed, as it signs the hash.
+ */
+const RELAY_PARAMS_HASH_ABI = [
+  {
+    type: "tuple",
+    components: [
+      { name: "tokens", type: "address[]" },
+      { name: "providers", type: "address[]" },
+      { name: "data", type: "bytes[]" },
+    ],
+  },
+  {
+    type: "tuple",
+    components: [
+      { name: "sendTokens", type: "address[]" },
+      { name: "sendAmounts", type: "uint256[]" },
+      { name: "externalCallTargets", type: "address[]" },
+      { name: "externalCallDataList", type: "bytes[]" },
+      { name: "refundTokens", type: "address[]" },
+      { name: "refundReceivers", type: "address[]" },
+    ],
+  },
+  {
+    type: "tuple[]",
+    components: [
+      { name: "owner", type: "address" },
+      { name: "spender", type: "address" },
+      { name: "value", type: "uint256" },
+      { name: "deadline", type: "uint256" },
+      { name: "v", type: "uint8" },
+      { name: "r", type: "bytes32" },
+      { name: "s", type: "bytes32" },
+      { name: "token", type: "address" },
+    ],
+  },
+  {
+    type: "tuple",
+    components: [
+      { name: "feeToken", type: "address" },
+      { name: "feeAmount", type: "uint256" },
+      { name: "feeSwapPath", type: "address[]" },
+    ],
+  },
+  { type: "uint256" },
+  { type: "uint256" },
+  { type: "uint256" },
+  { type: "bytes32" },
+] as const
+
+export { PERMIT_DOMAIN, PERMIT_PRIMARY_TYPE, PERMIT_TYPES, PERMIT_VALUE, RELAY_PARAMS_HASH_ABI, TOKEN_ROUTER }
