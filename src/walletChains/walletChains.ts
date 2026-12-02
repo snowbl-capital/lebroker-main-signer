@@ -1,5 +1,6 @@
 import { createPublicClient, http, keccak256, TransactionReceiptNotFoundError, type Chain, type PublicClient } from "viem"
 import * as chains from "viem/chains"
+import { GAS_MARGIN_PERCENT } from "./constants"
 import { ChainRefusalReason } from "./enums"
 import { ChainRefusal } from "./errors"
 import type { ChainOfProps, ClientOfProps, CreateWalletChainsProps, WalletChains } from "./types"
@@ -38,7 +39,8 @@ function createWalletChains({ account, rpcUrls }: CreateWalletChainsProps): Wall
       const address = account.address
       // The pending nonce: a transaction of this wallet's not mined yet keeps its own.
       const nonce = await client.getTransactionCount({ address, blockTag: "pending" })
-      const gas = await client.estimateGas({ account: address, to, data, value: 0n })
+      // The chain's estimate with a margin, as wallets add one: unused gas is never paid.
+      const gas = ((await client.estimateGas({ account: address, to, data, value: 0n })) * GAS_MARGIN_PERCENT) / 100n
       const fees = await client.estimateFeesPerGas({ chain: chainOf({ chainId }) ?? null, type: "eip1559" })
       const balance = await client.getBalance({ address })
       if (balance < gas * fees.maxFeePerGas) {
