@@ -87,6 +87,7 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
   const signIns: SignIn[] = []
   const declines: Decline[] = []
   const calls: string[] = []
+  const streamCapabilities: (string | null)[] = []
   const books = new Map<string, FakeEntry[]>()
   const bybitDeposits = new Map<string, unknown>()
   const encoder = new TextEncoder()
@@ -155,7 +156,8 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     })
   }
 
-  function events({ user }: UserRequestProps): Response {
+  function events({ request, user }: UserRequestProps): Response {
+    streamCapabilities.push(request.headers.get("x-lebroker-main-signer-capabilities"))
     let opened: ReadableStreamDefaultController<Uint8Array> | null = null
     const stream = new ReadableStream<Uint8Array>({
       start: controller => {
@@ -329,6 +331,7 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     signIns,
     declines,
     calls,
+    streamCapabilities,
     addRequest: ({ userId, request }) => {
       requests.set(userId, [...(requests.get(userId) ?? []), request])
     },

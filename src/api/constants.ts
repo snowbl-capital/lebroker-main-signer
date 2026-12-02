@@ -16,4 +16,18 @@ const EVENT_STREAM_CONTENT_TYPE = "text/event-stream"
 /** What the executor serves its deployment.js as. */
 const DEPLOYMENT_CONTENT_TYPE = "text/javascript"
 
-export { DEPLOYMENT_CONTENT_TYPE, EVENT_STREAM_CONTENT_TYPE, JSON_CONTENT_TYPE, SESSION_COOKIES, SIGN_IN_DEFAULT_CHAIN_ID, SIWE_VERSION }
+/** The header a Main signer's stream names what it does with, and this signer's: it sends Main's transactions. */
+const MAIN_SIGNER_CAPABILITIES_HEADER = "x-lebroker-main-signer-capabilities"
+
+const SENDS_TRANSACTIONS = "transactions"
+
+export {
+  MAIN_SIGNER_CAPABILITIES_HEADER,
+  SENDS_TRANSACTIONS,
+  DEPLOYMENT_CONTENT_TYPE,
+  EVENT_STREAM_CONTENT_TYPE,
+  JSON_CONTENT_TYPE,
+  SESSION_COOKIES,
+  SIGN_IN_DEFAULT_CHAIN_ID,
+  SIWE_VERSION,
+}

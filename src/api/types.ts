@@ -115,6 +115,8 @@ type CallProps = {
   body?: unknown
   signal?: AbortSignal
   accept?: string
+  /** Headers this call adds: the stream's capabilities. */
+  extra?: Readonly<Record<string, string>>
 }
 
 type ReadProps<T> = { response: Response; schema: z.ZodType<T> }

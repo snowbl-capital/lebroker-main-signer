@@ -67,6 +67,8 @@ type FakeApi = {
   declines: Decline[]
   /** Every call the fake answered, `METHOD path`, in order. */
   calls: string[]
+  /** The capabilities header of each stream opened, in order: null where none was sent. */
+  streamCapabilities: (string | null)[]
   addRequest: (props: AddRequestProps) => void
   /** Tells the user's open streams a request was asked or settled, as the service does. */
   push: (props: UserProps) => void
