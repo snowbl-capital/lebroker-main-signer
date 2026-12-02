@@ -6,7 +6,7 @@ import { getAddress } from "viem"
 import { formatDate } from "../helpers/formatDate/formatDate"
 import { sameAddress } from "../lebroker/web/helpers/sameAddress/sameAddress"
 import { sharedAccountName } from "../lebroker/web/helpers/sharedAccountName/sharedAccountName"
-import { SignableRefusal, SignSummaryText } from "./enums"
+import { PayeeKind, SignableRefusal, SignSummaryText } from "./enums"
 import { NotSignable } from "./errors"
 import type {
   AllowedChainProps,
@@ -19,6 +19,7 @@ import type {
   FeeNamedFillsProps,
   HexIndexProps,
   LaMargeCheckProps,
+  Payee,
   ProvenDepositProps,
   QueryFieldsProps,
   RecipientSubAccountProps,
@@ -29,6 +30,7 @@ import type {
   SignableAccount,
   SignSummary,
   SteppedProps,
+  TakePayeeProps,
   ToAccountProps,
   UntilProps,
   ValueProps,
@@ -226,6 +228,13 @@ function provenDeposit({ depositAddress }: ProvenDepositProps): { address: `0x${
   return { address: getAddress(depositAddress.address), chainId: ChainId.ARBITRUM }
 }
 
+/** Who a take pays in the end: Main itself, or the venue's deposit address Main signed. */
+function takePayee({ recipient, user, depositAddress }: TakePayeeProps): Payee {
+  return isAddress({ address: recipient, other: user.address })
+    ? { address: recipient, kind: PayeeKind.MAIN, name: null }
+    : { address: recipient, kind: PayeeKind.DEPOSIT_ADDRESS, name: depositAddress?.venue ?? null }
+}
+
 export {
   allowedChain,
   amount,
@@ -248,4 +257,5 @@ export {
   wholeNumber,
   ruleAccounts,
   provenDeposit,
+  takePayee,
 }

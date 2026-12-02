@@ -42,7 +42,7 @@ import {
   OP_TYPE,
   TAKE_DEPOSIT_VENUES,
 } from "./constants"
-import { LaMargeWord, SignableRefusal, SignStarter, SignSummaryLabel, SignSummaryText } from "./enums"
+import { LaMargeWord, PayeeKind, SignableRefusal, SignStarter, SignSummaryLabel, SignSummaryText } from "./enums"
 import type {
   AttestedDeliveryProps,
   ChainOfProps,
@@ -79,6 +79,7 @@ import {
   recipientSubAccount,
   refuse,
   text,
+  takePayee,
   toAccount,
   wholeNumber,
 } from "./utils"
@@ -158,6 +159,7 @@ function send({ typedData, user, accounts, approvedRecipients, now, request, sen
       ...startedBy({ reason: request.reason }),
     ],
     chainId: typed.domain.chainId,
+    payees: [{ address: text({ value: to.address }), kind: PayeeKind.ACCOUNT, name: to.name }],
   }
 }
 
@@ -343,6 +345,13 @@ function payment({ typed, user, lamarge, request, depositAddress, attested }: La
         : [{ label: SignSummaryLabel.DEPOSIT_ADDRESS, value: shortAddress({ address: depositAddress.address }) }]),
     ],
     chainId: typed.domain.chainId,
+    // Each place its payments deliver to: Main itself, the deposit address Main signed, or both.
+    payees: [
+      ...(intoDeposit.length === payments.length ? [] : [{ address: user.address, kind: PayeeKind.MAIN, name: null }]),
+      ...(intoDeposit.length === 0 || depositAddress === undefined
+        ? []
+        : [{ address: depositAddress.address, kind: PayeeKind.DEPOSIT_ADDRESS, name: depositAddress.venue }]),
+    ],
   }
 }
 
@@ -412,6 +421,7 @@ function asterTake({ typed, user, take, now, request, attested, depositAddress }
       ...startedBy({ reason: request.reason }),
     ],
     chainId: typed.domain.chainId,
+    payees: [takePayee({ recipient, user, depositAddress })],
   }
 }
 
@@ -475,6 +485,7 @@ function lighterTake({ read, message, user, take, now, request, lamarge, atteste
       ...startedBy({ reason: request.reason }),
     ],
     chainId: null,
+    payees: [takePayee({ recipient, user, depositAddress })],
   }
 }
 

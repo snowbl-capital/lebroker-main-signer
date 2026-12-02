@@ -49,7 +49,7 @@ import {
   SIGNATURE_CHAIN_IDS,
   USDC,
 } from "./constants"
-import { SignableRefusal, SignSummaryLabel, SignSummaryText } from "./enums"
+import { PayeeKind, SignableRefusal, SignSummaryLabel, SignSummaryText } from "./enums"
 import type {
   DepositMessageRuleProps,
   DepositWithdrawalRuleProps,
@@ -113,6 +113,7 @@ function hyperliquidTransfer({ typedData, ...props }: TypedRuleProps): SignSumma
       { label: SignSummaryLabel.CHAIN, value: String(chainId) },
     ],
     chainId,
+    payees: [{ address: text({ value: typedData.message.destination }), kind: PayeeKind.ACCOUNT, name: to.name }],
   }
 }
 
@@ -136,6 +137,7 @@ function asterTransfer({ typedData, user, accounts, approvedRecipients }: TypedR
       { label: SignSummaryLabel.TO, value: toAccount({ account: to }) },
     ],
     chainId,
+    payees: [{ address: text({ value: fields.toAddress }), kind: PayeeKind.ACCOUNT, name: to.name }],
   }
 }
 
@@ -187,6 +189,7 @@ function hyperliquidDepositWithdrawal({ typedData, ...props }: DepositWithdrawal
       { label: SignSummaryLabel.CHAIN, value: String(chainId) },
     ],
     chainId,
+    payees: [{ address: read.address, kind: PayeeKind.DEPOSIT_ADDRESS, name: read.venue }],
   }
 }
 
@@ -242,6 +245,7 @@ function hyperliquidCctpDeposit({ depositVenue, ...props }: DepositWithdrawalRul
       { label: SignSummaryLabel.CHAIN, value: String(chainId) },
     ],
     chainId,
+    payees: [{ address: read.address, kind: PayeeKind.DEPOSIT_ADDRESS, name: read.venue }],
   }
 }
 
@@ -453,11 +457,8 @@ function lighterTransfer({ message, user, accounts, approvedRecipients, lighterA
   if (!isAddress({ address: from, other: user.address })) {
     refuse({ refusal: SignableRefusal.NOT_FROM_MAIN_LIGHTER })
   }
-  const to = recipientSubAccount({
-    address: lighterAccounts?.get(transfer.to) ?? refuse({ refusal: SignableRefusal.LIGHTER_ACCOUNTS_UNREAD }),
-    accounts,
-    approvedRecipients,
-  })
+  const toAddress = lighterAccounts?.get(transfer.to) ?? refuse({ refusal: SignableRefusal.LIGHTER_ACCOUNTS_UNREAD })
+  const to = recipientSubAccount({ address: toAddress, accounts, approvedRecipients })
   return {
     action: SignSummaryText.TRANSFER,
     lines: [
@@ -466,6 +467,7 @@ function lighterTransfer({ message, user, accounts, approvedRecipients, lighterA
       { label: SignSummaryLabel.TO, value: toAccount({ account: to }) },
     ],
     chainId: null,
+    payees: [{ address: toAddress, kind: PayeeKind.ACCOUNT, name: to.name }],
   }
 }
 

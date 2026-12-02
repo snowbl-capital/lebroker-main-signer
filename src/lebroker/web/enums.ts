@@ -44,6 +44,8 @@ enum ApiPath {
   MARGIN_MOVES = "/v1/margin-moves",
   /** The session's wallet's venue setups for margin moves through LaMarge; a venue's id after it runs one. */
   LAMARGE_SETUPS = "/v1/lamarge/setups",
+  /** Main's sign-in to LaMarge, asked before a move so its plan quotes LaMarge's real fees. */
+  LAMARGE_SIGN_IN = "/v1/lamarge/sign-in",
   /** An account's average value over a window, read-only. */
   ACCOUNT_VALUE = "/v1/account-value",
   /** The session's wallet's accounts on the venues it trades: whether each is ready, and its own switches. */

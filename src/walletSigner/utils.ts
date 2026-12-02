@@ -5,7 +5,11 @@ import { issuesText } from "../helpers/readItems/readItems"
 import { SignaturePayloadKind, SignatureRequestKind, SignatureRequestState } from "../lebroker/accounts/model"
 import { VenueId } from "../lebroker/core/model"
 import { withApiScope } from "../lebroker/web/helpers/fetchApi/fetchApi"
-import { depositAddressOf, lighterAccountsOf } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/utils"
+import {
+  depositAddressOf,
+  lighterAccountsOf,
+  lighterIndexesOf,
+} from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/utils"
 import { POLYMARKET_PERPS_WITHDRAW_TYPE } from "../signableRequest/constants"
 import type { ReadDepositAddress } from "../signableRequest/types"
 import type { VerifiedEntry } from "../addressBookRecord/types"
@@ -109,8 +113,9 @@ function createDepositAddressReader({ address, client, now, onFailure }: CreateD
 }
 
 /**
- * The reads of the Lighter accounts a Main's Lighter transfer names, by index, as the web reads them
- * (`lighterAccountsOf`): from Lighter itself, never lebroker. Kept per message, and paused all together once one fails.
+ * The reads of the Lighter accounts a request names by index, a Main's Lighter transfer or a LaMarge move's Relay bridge
+ * into Lighter, as the web reads them (`lighterAccountsOf`): from Lighter itself, never lebroker. Kept per set of
+ * indexes, and paused all together once one fails.
  */
 function createLighterAccountsReader({ now, onFailure }: CreateLighterAccountsReaderProps): LighterAccountsReader {
   const reads = createKeptReads<ReadonlyMap<number, string>>({
@@ -119,10 +124,8 @@ function createLighterAccountsReader({ now, onFailure }: CreateLighterAccountsRe
     pauseMs: LIGHTER_ACCOUNTS_PAUSE_MS,
   })
   return ({ request }) => {
-    const payload = request.payload
-    const key = payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE ? payload.message : ""
     return reads({
-      key,
+      key: lighterIndexesOf({ request }).join(","),
       pause: LIGHTER_READS,
       read: () => lighterAccountsOf({ request }),
       onFailure: ({ error }) => onFailure({ request, error }),

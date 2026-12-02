@@ -19,6 +19,7 @@ import {
   WALLET_FEE_ON_DELIVERY,
 } from "@lamarge/sdk/protocol"
 import { encodeFunctionData, erc20Abi, getAddress, parseAbi, type Address } from "viem"
+import { POLYGON_USDC } from "@lamarge/sdk/direct"
 import { SignatureRequestKind } from "../lebroker/accounts/model"
 import {
   LIGHTER_KEY_INDEX,
@@ -63,7 +64,7 @@ import {
   polymarketCreateProxyTypedData as createProxyTypedData,
 } from "./testing/builders/builders"
 import { depositWalletBatchTypedData } from "../lebroker/venues/polymarket/depositWallet"
-import { SignableRefusal, SignStarter, SignSummaryLabel, SignSummaryText } from "./enums"
+import { PayeeKind, SignableRefusal, SignStarter, SignSummaryLabel, SignSummaryText } from "./enums"
 import { signableRequest } from "./signableRequest"
 import {
   AGENT,
@@ -814,6 +815,7 @@ describe("Main's Lighter transfer to its own sub-account, by its transfer key", 
         { label: SignSummaryLabel.TO, value: "Sub-account 1 (0x2222…2222)" },
       ],
       chainId: null,
+      payees: [{ address: SUB, kind: PayeeKind.ACCOUNT, name: "Sub-account 1" }],
     })
   })
 
@@ -1336,6 +1338,7 @@ describe("a LaMarge move", () => {
       throw new Error(read.refusal)
     }
     expect(read.summary.lines).toContainEqual({ label: SignSummaryLabel.DEPOSIT_ADDRESS, value: shortAddress({ address: deposit }) })
+    expect(read.summary.payees).toEqual([{ address: deposit, kind: PayeeKind.DEPOSIT_ADDRESS, name: VenueId.BYBIT }])
     expect(signableRequest(intoBybit({ receiveRecipient: deposit.toLowerCase() })).ok).toBe(true)
     // Main itself still, whatever the request names beside it.
     expect(signableRequest(intoBybit({ receiveRecipient: MAIN })).ok).toBe(true)
@@ -1559,6 +1562,8 @@ describe("a LaMarge move", () => {
         { label: SignSummaryLabel.STARTED_BY, value: SignStarter.USER },
       ],
       chainId: null,
+      // The take delivers to Main itself.
+      payees: [{ address: LIGHTER_MAIN, kind: PayeeKind.MAIN, name: null }],
     })
     const keeper = signableRequest(lighterTakeRequest({ reason: SignatureRequestReason.MARGIN_KEEPER }))
     expect(keeper.ok && keeper.summary.lines.at(-1)).toEqual({ label: SignSummaryLabel.STARTED_BY, value: SignStarter.MARGIN_KEEPER })
@@ -1850,5 +1855,51 @@ describe("Main's direct wallet transactions", () => {
         },
       }).ok,
     ).toBe(false)
+  })
+
+  test("allows its deposit's approval of the pinned escrow and Polygon's native USDC at its floor, never another spender", () => {
+    const props = requestOf({ kind: SignatureRequestKind.LAMARGE_MOVE, message: "transaction fixture" })
+    const chain = CHAINS["polymarket"]
+    if (chain === undefined) {
+      throw new Error("missing chain")
+    }
+    const escrow = getAddress(chain.escrow)
+    const native = getAddress(POLYGON_USDC)
+    const depositAbi = parseAbi([
+      "function directDeposit(address recipient,address inputToken,uint256 amount,uint256 minOut,uint256 nonce,uint256 deadline)",
+    ])
+    const deadline = BigInt(Math.floor(ASKED_AT / 1000) + 1800)
+    const calls = [
+      { to: native, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [escrow, 10_000_000n] }), ok: true },
+      {
+        to: escrow,
+        data: encodeFunctionData({
+          abi: depositAbi,
+          functionName: "directDeposit",
+          args: [MAIN, native, 10_000_000n, 9_995_000n, 7n, deadline],
+        }),
+        ok: true,
+      },
+      { to: native, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [STRANGER, 10_000_000n] }), ok: false },
+      {
+        to: escrow,
+        data: encodeFunctionData({
+          abi: depositAbi,
+          functionName: "directDeposit",
+          args: [MAIN, native, 10_000_000n, 9_994_999n, 7n, deadline],
+        }),
+        ok: false,
+      },
+    ]
+    for (const call of calls) {
+      const asked = {
+        ...props,
+        request: {
+          ...props.request,
+          payload: { kind: SignaturePayloadKind.TRANSACTION as const, transaction: { chainId: chain.id, to: call.to, data: call.data } },
+        },
+      }
+      expect(signableRequest(asked).ok).toBe(call.ok)
+    }
   })
 })

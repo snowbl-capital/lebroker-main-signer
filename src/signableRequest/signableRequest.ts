@@ -4,7 +4,7 @@ import { AccountKind, SignatureRequestKind, SignaturePayloadKind } from "../lebr
 import { VenueId } from "../lebroker/core/model"
 import { GMX_PERMIT_PRIMARY_TYPE } from "../lebroker/venues/model"
 import { HYPERLIQUID_CCTP_TYPE, OP_TYPE, POLYMARKET_PERPS_WITHDRAW_TYPE, SIGNATURE_CHAIN_IDS } from "./constants"
-import { SignableRefusal } from "./enums"
+import { PayeeKind, SignableRefusal } from "./enums"
 import { NotSignable } from "./errors"
 import { laMargeMessage, laMargeTyped } from "./lamargeRules"
 import { relayCallRule, relayTypedRule } from "./relayRules"
@@ -201,6 +201,7 @@ function summaryOf({ request, ...props }: RuleProps): SignSummary {
         { label: "Minimum received", value: formatUnits(terms.minimum, 6) },
         { label: "Network fee", value: "Paid by your wallet" },
       ],
+      payees: [{ address: terms.recipient, kind: PayeeKind.ADDRESS, name: null }],
     }
   }
   switch (request.kind) {

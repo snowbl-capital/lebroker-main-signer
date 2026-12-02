@@ -102,7 +102,28 @@ const USER_SET_ABSTRACTION_TYPES = {
   ],
 } as const
 
+/** What an L1 action's signature says it's for: "a" mainnet, "b" testnet, so one never replays on the other. */
+const PHANTOM_SOURCES: Record<Network, string> = { [Network.MAINNET]: "a", [Network.TESTNET]: "b" }
+
+/** L1 actions (orders, leverage) are signed as a phantom agent in this fixed domain. */
+const L1_DOMAIN = {
+  name: "Exchange",
+  version: "1",
+  chainId: 1337,
+  verifyingContract: "0x0000000000000000000000000000000000000000",
+} as const
+
+const AGENT_TYPES = {
+  Agent: [
+    { name: "source", type: "string" },
+    { name: "connectionId", type: "bytes32" },
+  ],
+} as const
+
 export {
+  AGENT_TYPES,
+  L1_DOMAIN,
+  PHANTOM_SOURCES,
   APPROVE_AGENT_TYPES,
   HYPERLIQUID_CHAINS,
   MAIN_DEX,
