@@ -1085,6 +1085,63 @@ describe("Main's CCTP send from Hyperliquid straight into its own Bybit", () => 
   })
 })
 
+describe("Binance, which leneutre never asks Main's wallet to sign for through a request", () => {
+  /** Main's proof of its Binance key, as leneutre's setup dialog asks it of the browser wallet, never as a request. */
+  const BINANCE_KEY_PROOF = {
+    domain: SUB_ACCOUNT_PROOF_DOMAIN,
+    types: {
+      MainBinanceAccount: [
+        { name: "owner", type: "string" },
+        { name: "account", type: "string" },
+        { name: "main", type: "address" },
+        { name: "nonce", type: "uint256" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
+    primaryType: "MainBinanceAccount",
+  }
+
+  test("a Binance key's proof asked as a setup request is refused, never signed, and told to lebroker", async () => {
+    const ctx = await setUp()
+    const typedData = {
+      ...BINANCE_KEY_PROOF,
+      message: { owner: ctx.user.id, account: ctx.mainId, main: ctx.wallet.info.address, nonce: 1n, deadline: 2n },
+    }
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: requestOf({ id: "binance-1", accountId: ctx.mainId, venue: VenueId.BINANCE, typedData }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toHaveLength(0)
+    expect(ctx.api.declines).toEqual([{ requestId: "binance-1", reason: SignableRefusal.UNKNOWN_VENUE }])
+  })
+
+  test("a withdrawal from Hyperliquid that names Binance as its deposit venue is refused, and no deposit address is read", async () => {
+    const ctx = await setUp()
+    const typedData = hyperliquidWithdrawRequest({
+      destination: STRANGER,
+      amount: 5,
+      time: Date.now(),
+      network: Network.MAINNET,
+      signatureChainId: 42161,
+    }).typedData
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: requestOf({
+        id: "binance-2",
+        accountId: ctx.mainId,
+        kind: SignatureRequestKind.WITHDRAWAL,
+        typedData,
+        depositVenue: VenueId.BINANCE,
+      }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toHaveLength(0)
+    expect(ctx.api.calls.filter(call => call.includes("deposit-address"))).toHaveLength(0)
+    expect(ctx.api.declines).toEqual([{ requestId: "binance-2", reason: SignableRefusal.DEPOSIT_VENUE }])
+  })
+})
+
 describe("the session", () => {
   test("is opened again when the service ends it (401), and the pass goes on", async () => {
     const ctx = await setUp()

@@ -1,3 +1,5 @@
+import { VenueId } from "../core/model"
+
 /** What the account process asks the signer to sign. It never sends a hash: the signer computes the digest itself. */
 enum SignRequestKind {
   /** EIP-712 typed data, shown in full. */
@@ -27,6 +29,11 @@ enum SignRequestKind {
   BYBIT_REQUEST = "bybitRequest",
   /** A Bybit private feed's sign-in, `GET/realtime<expires>`, signed with the account's Bybit RSA key. */
   BYBIT_LOGIN = "bybitLogin",
+  /**
+   * A Binance REST request, in its parts, signed with the account's Binance RSA key, which only the signer decrypts: the
+   * signer checks it, then builds the query Binance's signature covers itself.
+   */
+  BINANCE_REQUEST = "binanceRequest",
   /**
    * A GMX express order's typed data, relayed gaslessly, with the relay parameters its message signs only the hash of:
    * the signer hashes them itself and checks both.
@@ -65,7 +72,7 @@ enum Refusal {
   BUILDER_NOT_ALLOWED = "A Polymarket builder approval is signed only for leneutre's own builder, at the platform's most fee, at a version from 1.",
   WRONG_NETWORK = "This action names a network the signer doesn't sign for.",
   ABSTRACTION_NOT_ALLOWED = "A Hyperliquid account's mode is set only to unified, by its own key, for its own address.",
-  DESTINATION_NOT_ALLOWED = "Funds can only go to the account's Main, to another sub-account of the same owner, or, inside a venue, to a sub-account Main approved as a recipient.",
+  DESTINATION_NOT_ALLOWED = "Funds can only go to the account's Main, to another sub-account of the same owner, or to a recipient Main's address book approves.",
   AGENT_NOT_ALLOWED = "An agent approval can only name a trading, conversion or withdrawal agent key of the same account, under its kind's own name and permissions.",
   PROXY_NOT_ALLOWED = "A proxy approval or deletion can only name a proxy key of the same account.",
   MESSAGE_NOT_ALLOWED = "This message isn't one the signer signs.",
@@ -84,6 +91,7 @@ enum Refusal {
   FEE_TOO_HIGH = "This fee is over the signer's cap: the venue's quote and a margin.",
   FAST_WITHDRAW_NOT_ALLOWED = "A Lighter fast withdrawal is signed only for Main's own key or a sub-account's, to the Bybit deposit address Main signed for that account on Arbitrum.",
   FAST_WITHDRAW_TOO_SMALL = "A sub-account's Lighter fast withdrawal into Bybit carries 2 USDC at least.",
+  LIGHTER_SPOT_ORDER_NOT_ALLOWED = "On a Lighter spot market, an order is signed only as a sale for USDC.",
   DEADLINE_TOO_FAR = "A Lighter auth token lasts 8 hours at most.",
   NOT_SUPERSEDED = "A delegated key is retired only for a live, newer key of the same account, venue, role, parent and Main.",
   UNKNOWN_PARENT = "An agent or a proxy of a sub-account must name that sub-account's key.",
@@ -126,8 +134,13 @@ enum Refusal {
   BYBIT_TRADE_NOT_ALLOWED = "A Bybit order, leverage, margin or margin mode is signed only on its linear perps, with the fields leneutre's trader sends.",
   BYBIT_TRANSFER_NOT_ALLOWED = "A Bybit transfer is signed only in USDC, between the account's own Funding and Unified wallets.",
   BYBIT_UNIVERSAL_TRANSFER = "A Bybit transfer between accounts (UIDs) isn't signed yet: only between one account's own wallets.",
-  BYBIT_WITHDRAWAL_NOT_ALLOWED = "A Bybit withdrawal is signed only in USDC, on chain on Polygon, from the Unified wallet.",
+  BYBIT_WITHDRAWAL_NOT_ALLOWED = "A Bybit withdrawal is signed only in USDC, on chain on Polygon or Arbitrum, from the Unified wallet.",
   BYBIT_WITHDRAWAL_DESTINATION = "A Bybit withdrawal goes only to its account's own address: Main's for Main's key, the sub-account's for a key made under it.",
+  NO_BINANCE_KEYS = "This signer holds no Binance keys.",
+  BINANCE_STALE = "A Binance request is signed only within its window of the signer's clock, a window of 10 seconds at most.",
+  BINANCE_REQUEST_NOT_ALLOWED = "This Binance request isn't one the signer signs.",
+  BINANCE_PARAMETER_NOT_ALLOWED = "This Binance read carries a parameter the signer doesn't sign.",
+  BINANCE_TRADE_NOT_ALLOWED = "A Binance order, cancel, leverage, margin type or isolated margin is signed only with the fields leneutre's trader sends.",
   GMX_RELAY_NOT_ALLOWED = "This GMX relay request isn't one the signer signs: a Batch to GMX's relay router on Arbitrum, its relay parameters as hashed, with no external call, swap or other token.",
   GMX_DEADLINE_NOT_ALLOWED = "A GMX relay request is signed only while its deadline is ahead, within the hour GMX's API gives it and a few minutes.",
   GMX_ORDER_NOT_ALLOWED = "A GMX order is signed only as a market order in USDC, its outputs to the account it trades for, with no swap or callback, and any UI fee or referral code leneutre's own.",
@@ -137,24 +150,6 @@ enum Refusal {
   BATCH_TOO_LARGE = "This batch carries more requests, or more bytes, than the signer signs at once: nothing in it was signed.",
   /** A batch's request reached past `BATCH_TIME_BUDGET_MS` from the batch's start: not judged nor signed, to send again. */
   BATCH_OUT_OF_TIME = "The batch ran out of time before this request: it wasn't signed, and may be sent again.",
-}
-
-/** The venues lebroker reads and trades, by the id their adapters give them. */
-enum VenueId {
-  HYPERLIQUID = "hyperliquid",
-  POLYMARKET_PERPS = "polymarket-perps",
-  ASTER = "aster",
-  LIGHTER = "lighter",
-  BYBIT = "bybit",
-  GMX = "gmx",
-  BINANCE = "binance",
-  COINBASE_GLOBAL = "coinbase-global",
-  COINBASE_US = "coinbase-us",
-  KRAKEN = "kraken",
-  DYDX = "dydx",
-  ONDO = "ondo",
-  JUPITER = "jupiter",
-  PARADEX = "paradex",
 }
 
 export { MessageKind, Refusal, SignRequestKind, VenueId }

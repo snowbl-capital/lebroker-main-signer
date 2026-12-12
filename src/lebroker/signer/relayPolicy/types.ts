@@ -1,7 +1,7 @@
 import type { BridgeExpectation, Typed } from "@lamarge/sdk/protocol"
 import type { Hex } from "viem"
 import type { ProvenBybitDeposit } from "../lamargePolicy/types"
-import type { ContractCallRequest, ProvenWithdrawal, RelayBridge, TypedDataRequest, SignRequest } from "../types"
+import type { ContractCallRequest, RelayBridge, TypedDataRequest, SignRequest } from "../types"
 import type { SourceDex } from "./enums"
 import type orders from "./fixtures/relay-orders.json"
 
@@ -14,14 +14,7 @@ type CheckBridgeProps = {
   payer: string
   bybitDeposit: ProvenBybitDeposit | undefined
   now: number
-} & LighterOwnersProps &
-  WithdrawalProps
-
-/**
- * The withdrawal Main authorized for the payer's own account, as the signing side recovered it, whose recipient a bridge
- * may deliver to; none where none was proven.
- */
-type WithdrawalProps = { withdrawal?: ProvenWithdrawal | undefined }
+} & LighterOwnersProps
 
 /**
  * The owner of each Lighter account the signing side read from Lighter itself, by index: Main's browser reads the one a
@@ -41,11 +34,7 @@ type BridgeRecipientProps = {
   payer: string
   bybitDeposit: ProvenBybitDeposit | undefined
   order: unknown
-} & LighterOwnersProps &
-  WithdrawalProps
-
-/** A move's terms, the withdrawal Main authorized for its payer, once proven, and Relay's order. */
-type AuthorizedBridgeProps = { terms: RelayBridge["terms"]; withdrawal: ProvenWithdrawal | undefined; order: unknown }
+} & LighterOwnersProps
 
 /** The Lighter account a move delivers to, by its index as LaMarge names it, and the address that must own it. */
 type OwnLighterAccountProps = { recipient: string; payer: string } & LighterOwnersProps
@@ -69,8 +58,7 @@ type RelayTypedProps = {
   payer: string
   bybitDeposit: ProvenBybitDeposit | undefined
   now: number
-} & LighterOwnersProps &
-  WithdrawalProps
+} & LighterOwnersProps
 
 /** A contract call for a bridge: its `approve` of Relay's depository or its deposit into it, on its chain. */
 type RelayCallProps = {
@@ -78,8 +66,7 @@ type RelayCallProps = {
   payer: string
   bybitDeposit: ProvenBybitDeposit | undefined
   now: number
-} & LighterOwnersProps &
-  WithdrawalProps
+} & LighterOwnersProps
 
 /** A typed request and the typed data it must be, byte for byte once hashed. */
 type SameTypedProps = { request: TypedDataRequest; expected: Typed }
@@ -117,7 +104,7 @@ type TypedProps = { typed: object; bridge: RelayBridge }
 
 type CallProps = { to: string; data: string; bridge: RelayBridge }
 
-type CheckProps = { request: SignRequest; bybitDeposit?: ProvenBybitDeposit; withdrawal?: ProvenWithdrawal }
+type CheckProps = { request: SignRequest; bybitDeposit?: ProvenBybitDeposit }
 
 type HypercoreBridgeProps = {
   recipient?: string
@@ -150,7 +137,6 @@ type MainTypedProps = { typed: object; bridge: RelayBridge } & LighterOwnersProp
 
 export type {
   AccountBridgeProps,
-  AuthorizedBridgeProps,
   BridgeCeilingProps,
   BridgeLighterAccountProps,
   BridgeRecipientProps,
@@ -175,5 +161,4 @@ export type {
   RelayTypedProps,
   SameTypedProps,
   TypedProps,
-  WithdrawalProps,
 }

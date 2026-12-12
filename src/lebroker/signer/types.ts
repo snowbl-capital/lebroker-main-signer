@@ -1,7 +1,6 @@
-import type { Address } from "viem"
 import type { z } from "zod"
 import type { Refusal, SignRequestKind } from "./enums"
-import type { laMargeTake, recipientApproval, relayBridge, signRequest, withdrawalAuthorization } from "./schema"
+import type { laMargeTake, recipientApproval, relayBridge, signRequest } from "./schema"
 
 /** A Polymarket command as it travels: JSON, with its absent fields dropped. */
 type OpWire = boolean | number | string | OpWire[]
@@ -35,16 +34,6 @@ type GmxPermitRequest = Extract<SignRequest, { kind: SignRequestKind.GMX_PERMIT 
 
 type PolicyDecision = { allowed: true } | { allowed: false; refusal: Refusal }
 
-/** Main's authorization of a withdrawal from a sub-account, as a request carries it. */
-type WithdrawalAuthorization = z.infer<typeof withdrawalAuthorization>
-
-/**
- * The withdrawal Main authorized for the signing key's own account, once the service recovered Main's signature of it,
- * never the host's word: a wallet delivery to `recipient`, on `chainId`, of `token`, paying at most `maxAmount` in that
- * token's base units.
- */
-type ProvenWithdrawal = { recipient: Address; chainId: number; token: Address; maxAmount: bigint }
-
 export type {
   ChainTransferRequest,
   ContractCallRequest,
@@ -56,10 +45,8 @@ export type {
   PersonalMessageRequest,
   PolicyDecision,
   PolymarketOpRequest,
-  ProvenWithdrawal,
   RecipientApproval,
   RelayBridge,
   SignRequest,
   TypedDataRequest,
-  WithdrawalAuthorization,
 }

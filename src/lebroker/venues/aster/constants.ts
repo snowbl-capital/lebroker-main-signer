@@ -1,5 +1,6 @@
 import { DAY_MS, Network } from "../../core/model"
 import { AsterAgentKind } from "./enums"
+import type { AsterWithdrawalChain } from "./types"
 
 /** The chain id in the EIP-712 domain of the agent's signed requests, per network. */
 const SIGN_CHAIN_IDS: Record<Network, number> = { [Network.MAINNET]: 1666, [Network.TESTNET]: 714 }
@@ -35,7 +36,7 @@ const CONVERT_AGENT_NAME = `${AGENT_NAME}${AGENT_NAME_SUFFIXES[AsterAgentKind.CO
 
 /**
  * What the owner signs to withdraw: an `Action` on the destination chain's id, its field names with their spaces, as
- * Aster's site and LaMarge sign it. lebroker withdraws USDC to Arbitrum, tested on mainnet on 18 October 2026.
+ * Aster's site and LaMarge sign it, here on Arbitrum's: lebroker withdrew USDC there on mainnet on 18 October 2026.
  */
 const WITHDRAWAL_DOMAIN = {
   name: "Aster",
@@ -57,8 +58,15 @@ const WITHDRAWAL_TYPES = {
   ],
 } as const
 
-/** The withdrawal's fixed fields: its kind, the chain and token it pays out, and Aster's own chain. */
-const WITHDRAWAL_ACTION = { type: "Withdraw", chain: "Arbitrum", token: "USDC", asterChain: "Mainnet" } as const
+/** The withdrawal's fixed fields: its kind and Aster's own chain. */
+const WITHDRAWAL_ACTION = { type: "Withdraw", asterChain: "Mainnet" } as const
+
+/**
+ * The chains Aster pays a withdrawal out on: the id the action's domain carries and the request's `chainId`, Aster's
+ * name for it in the action, from its docs' `chainName` table, and the token it pays there: USDT on Ethereum, where a
+ * futures account's USDT balance is what Aster lets out.
+ */
+const ARBITRUM_WITHDRAWAL: AsterWithdrawalChain = { chainId: 42161, name: "Arbitrum", token: "USDC" }
 
 /** Collateral moves between spot and futures in the futures' margin asset. */
 const MARGIN_ASSET = "USDT"
@@ -67,6 +75,7 @@ export {
   AGENT_NAME,
   AGENT_TTL_MS,
   APPROVAL_CHAIN_ID,
+  ARBITRUM_WITHDRAWAL,
   CONVERT_AGENT_NAME,
   MARGIN_ASSET,
   MESSAGE_TYPES,

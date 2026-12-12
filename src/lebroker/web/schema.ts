@@ -23,7 +23,7 @@ const accountView = z.object({
 /**
  * What a grantee may do on a sub-account shared with them, feature by feature. This signer never reads the features
  * (a grant is its grantor's word alone, and a send to a shared sub-account needs Main's address book), so a feature or
- * an access lebroker adds never hides the account: they're read as given, unchecked (`grantPolicies` is the web's).
+ * an access lebroker adds never hides the account: they're read as given, unchecked.
  */
 const sharedAccess = z.object({ ownerAddress: z.string(), policies: z.record(z.string(), z.unknown()) })
 
