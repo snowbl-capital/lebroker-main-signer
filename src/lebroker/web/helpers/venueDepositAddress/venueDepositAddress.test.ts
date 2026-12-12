@@ -14,6 +14,8 @@ import { venueDepositAddress } from "./venueDepositAddress"
 import type { AnsweringProps, DepositBodyProps } from "./types"
 
 const MAIN = "0x1111111111111111111111111111111111111111"
+/** The session user and Main's account the executor's answers name, as `depositBody` signs them. */
+const OWNER = { userId: "owner-1", accountId: "main-1" }
 const DEPOSIT = getAddress("0x52c336060d171d2f27baa3d1d3b156fb4a79289c")
 
 /**
@@ -83,50 +85,66 @@ describe("venueDepositAddress", () => {
     const main = privateKeyToAccount(generatePrivateKey())
     const body = await depositBody({ venue: DepositProofVenue.BYBIT, main })
     const fetched = answering({ body })
-    expect(await venueDepositAddress({ venue: VenueId.BYBIT, address: main.address })).toBe(DEPOSIT)
+    expect(await venueDepositAddress({ venue: VenueId.BYBIT, address: main.address, owner: OWNER })).toBe(DEPOSIT)
     expect(new URL(String(fetched.mock.calls[0]?.[0]), "http://localhost").pathname).toEndWith("/v1/bybit-key/deposit-address")
     answering({ body })
-    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address, chainId: 137 })).rejects.toThrow(
+    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address, chainId: 137, owner: OWNER })).rejects.toThrow(
       VenueDepositAddressError.BYBIT_NOT_MAIN,
     )
     // Signed for another wallet than the one signing now: not this Main's word.
     answering({ body })
-    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: MAIN })).rejects.toThrow(VenueDepositAddressError.BYBIT_NOT_MAIN)
+    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: MAIN, owner: OWNER })).rejects.toThrow(
+      VenueDepositAddressError.BYBIT_NOT_MAIN,
+    )
   })
 
   test("refuses an address the executor names with no Main signature, one Bybit no longer shows, and no answer", async () => {
     const main = privateKeyToAccount(generatePrivateKey())
     // An executor that signed the address with a key of its own.
     answering({ body: await depositBody({ venue: DepositProofVenue.BYBIT, main, signer: privateKeyToAccount(generatePrivateKey()) }) })
-    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address })).rejects.toThrow(
+    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address, owner: OWNER })).rejects.toThrow(
       VenueDepositAddressError.BYBIT_NOT_MAIN,
     )
     answering({ body: await depositBody({ venue: DepositProofVenue.BYBIT, main, state: VenueDepositState.CHANGED }) })
-    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address })).rejects.toThrow(
+    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address, owner: OWNER })).rejects.toThrow(
       VenueDepositAddressError.BYBIT_CHANGED,
     )
     answering({ body: { deposit: { state: VenueDepositState.NONE, chainId: 42161, read: DEPOSIT, signed: null } } })
-    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address })).rejects.toThrow(
+    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address, owner: OWNER })).rejects.toThrow(
       VenueDepositAddressError.BYBIT_UNSIGNED,
     )
     spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ error: "Bybit isn't available for sub-accounts yet." }, { status: 409 }))
-    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address })).rejects.toThrow(VenueDepositAddressError.UNREAD)
+    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address, owner: OWNER })).rejects.toThrow(
+      VenueDepositAddressError.UNREAD,
+    )
   })
 
   test("takes Main's Binance deposit address only under Binance's own type, from Binance's read, and never a Bybit signature", async () => {
     const main = privateKeyToAccount(generatePrivateKey())
     const fetched = answering({ body: await depositBody({ venue: DepositProofVenue.BINANCE, main }) })
-    expect(await venueDepositAddress({ venue: VenueId.BINANCE, address: main.address })).toBe(DEPOSIT)
+    expect(await venueDepositAddress({ venue: VenueId.BINANCE, address: main.address, owner: OWNER })).toBe(DEPOSIT)
     expect(new URL(String(fetched.mock.calls[0]?.[0]), "http://localhost").pathname).toEndWith("/v1/binance-key/deposit-address")
     // Main's signature of the same address for Bybit, answered for Binance: it binds Bybit's address alone.
     answering({ body: await depositBody({ venue: DepositProofVenue.BYBIT, main }) })
-    await expect(venueDepositAddress({ venue: VenueId.BINANCE, address: main.address })).rejects.toThrow(
+    await expect(venueDepositAddress({ venue: VenueId.BINANCE, address: main.address, owner: OWNER })).rejects.toThrow(
       VenueDepositAddressError.BINANCE_NOT_MAIN,
     )
     answering({ body: await depositBody({ venue: DepositProofVenue.BINANCE, main }) })
-    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address })).rejects.toThrow(
+    await expect(venueDepositAddress({ venue: VenueId.BYBIT, address: main.address, owner: OWNER })).rejects.toThrow(
       VenueDepositAddressError.BYBIT_NOT_MAIN,
     )
+  })
+
+  test("refuses Main's signature of another account's deposit address, or one made for another user", async () => {
+    const main = privateKeyToAccount(generatePrivateKey())
+    answering({ body: await depositBody({ venue: DepositProofVenue.BINANCE, main }) })
+    await expect(
+      venueDepositAddress({ venue: VenueId.BINANCE, address: main.address, owner: { ...OWNER, accountId: "sub-1" } }),
+    ).rejects.toThrow(VenueDepositAddressError.BINANCE_NOT_MAIN)
+    answering({ body: await depositBody({ venue: DepositProofVenue.BINANCE, main }) })
+    await expect(
+      venueDepositAddress({ venue: VenueId.BINANCE, address: main.address, owner: { ...OWNER, userId: "owner-2" } }),
+    ).rejects.toThrow(VenueDepositAddressError.BINANCE_NOT_MAIN)
   })
 
   test("gives GMX's as the account's own address on Arbitrum, read from nowhere: the account is the wallet", async () => {

@@ -152,6 +152,7 @@ enum Refusal {
   BINANCE_TRADE_NOT_ALLOWED = "A Binance order, cancel, leverage, margin type or isolated margin is signed only with the fields leneutre's trader sends.",
   BINANCE_TRANSFER_NOT_ALLOWED = "A Binance transfer is signed only in USDC, between the account's own USDⓈ-M futures wallet and its Spot wallet.",
   BINANCE_WITHDRAWAL_NOT_ALLOWED = "A Binance withdrawal is signed only in USDC, on chain on Arbitrum or Polygon, from the Spot wallet.",
+  BINANCE_CONTRACT_MAIN_WITHDRAWAL = "A Binance withdrawal isn't signed to a contract wallet's Main: Binance could pay it on another network than the one asked, where the wallet may not exist.",
   BINANCE_WITHDRAWAL_DESTINATION = "A Binance withdrawal goes only to its account's own address: Main's for Main's key, the sub-account's for a key made under it.",
   GMX_RELAY_NOT_ALLOWED = "This GMX relay request isn't one the signer signs: a Batch to GMX's relay router on Arbitrum, its relay parameters as hashed, with no external call, swap or other token.",
   GMX_DEADLINE_NOT_ALLOWED = "A GMX relay request is signed only while its deadline is ahead, within the hour GMX's API gives it and a few minutes.",

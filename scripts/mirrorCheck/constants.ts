@@ -76,6 +76,7 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   { mirror: "src/lebroker/accounts/typedDataFromWire/types.ts", source: "apps/web/src/accounts/typedDataFromWire/types.ts", whole: true },
   { mirror: "src/lebroker/signer/policy/enums.ts", source: "packages/signer/src/policy/enums.ts", whole: false },
   { mirror: "src/lebroker/signer/proof/constants.ts", source: "packages/signer/src/proof/constants.ts", whole: false },
+  { mirror: "src/lebroker/signer/proof/proof.ts", source: "packages/signer/src/proof/proof.ts", whole: false },
   { mirror: "src/lebroker/signer/lighterPolicy/constants.ts", source: "packages/signer/src/lighterPolicy/constants.ts", whole: false },
   { mirror: "src/lebroker/signer/lamargePolicy/constants.ts", source: "packages/signer/src/lamargePolicy/constants.ts", whole: false },
   { mirror: "src/lebroker/signer/lamargePolicy/enums.ts", source: "packages/signer/src/lamargePolicy/enums.ts", whole: false },
@@ -165,6 +166,11 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
     whole: false,
   })),
   { mirror: "src/lebroker/web/constants.ts", source: "apps/web/src/constants.ts", whole: false },
+  ...["depositProofVenue", "types"].map(name => ({
+    mirror: `src/lebroker/web/helpers/depositProofVenue/${name}.ts`,
+    source: `apps/web/src/helpers/depositProofVenue/${name}.ts`,
+    whole: true,
+  })),
   { mirror: "src/lebroker/web/helpers/sameAddress/sameAddress.ts", source: "apps/web/src/helpers/sameAddress/sameAddress.ts", whole: true },
   { mirror: "src/lebroker/web/helpers/sameAddress/types.ts", source: "apps/web/src/helpers/sameAddress/types.ts", whole: true },
   ...["sharedAccountName", "constants", "types"].map(name => ({

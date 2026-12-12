@@ -106,7 +106,11 @@ function createDepositAddressReader({ address, client, now, onFailure }: CreateD
     return reads({
       key,
       pause: key,
-      read: () => withApiScope({ scope: { get: client.apiGet }, run: () => depositAddressOf({ request, address }) }),
+      read: () =>
+        withApiScope({
+          scope: { get: client.apiGet },
+          run: () => depositAddressOf({ request, address, userId: client.session()?.user.id ?? null }),
+        }),
       onFailure: ({ error }) => onFailure({ request, error }),
     })
   }

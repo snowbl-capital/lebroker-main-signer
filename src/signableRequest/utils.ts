@@ -1,7 +1,8 @@
 import { ESCROW_DEPLOYMENTS, type DeploymentManifest, type TakeFill } from "@lamarge/sdk/protocol"
 import { AccountKind, AccountState } from "../lebroker/accounts/model"
 import { EIP712_DOMAIN } from "../lebroker/accounts/model"
-import { DEPOSIT_PROOF_VENUES } from "../lebroker/web/constants"
+import { depositProofVenue } from "../lebroker/web/helpers/depositProofVenue/depositProofVenue"
+import type { ProvenVenueDeposit } from "../lebroker/signer/model"
 import { ChainId, shortAddress } from "../lebroker/core/model"
 import { getAddress } from "viem"
 import { formatDate } from "../helpers/formatDate/formatDate"
@@ -21,7 +22,6 @@ import type {
   HexIndexProps,
   LaMargeCheckProps,
   Payee,
-  ProvenDeposit,
   ProvenDepositProps,
   QueryFieldsProps,
   RecipientSubAccountProps,
@@ -223,8 +223,8 @@ function ruleAccounts({ accounts, shared = [] }: RuleAccountsProps): SignableAcc
  * Main's own signature of it under the venue's type on Arbitrum, the chain Main signs it for: what a bridge into that
  * venue may pay, and only into it. None for any other venue, or where nothing was read.
  */
-function provenDeposit({ depositAddress }: ProvenDepositProps): ProvenDeposit | undefined {
-  const venue = depositAddress === undefined ? undefined : DEPOSIT_PROOF_VENUES[depositAddress.venue]
+function provenDeposit({ depositAddress }: ProvenDepositProps): ProvenVenueDeposit | undefined {
+  const venue = depositAddress === undefined ? undefined : depositProofVenue({ venue: depositAddress.venue })
   if (depositAddress === undefined || venue === undefined) {
     return undefined
   }

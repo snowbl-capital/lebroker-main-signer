@@ -1016,37 +1016,39 @@ const DEPOSIT = getAddress("0x52c336060d171d2f27baa3d1d3b156fb4a79289c")
 
 /**
  * The service's answer for Main's deposit address on `venue`: `signer`'s signature of it for Main, Main's own unless
- * said, under `signedAs`'s own type, `venue`'s unless said.
+ * said, under `signedAs`'s own type, `venue`'s unless said, naming `account`, Main's account unless said.
  */
 async function venueDeposit({
   ctx,
   venue,
   signer,
   signedAs = venue,
+  account,
 }: {
   ctx: Awaited<ReturnType<typeof setUp>>
   venue: DepositProofVenue
   signer?: ReturnType<typeof privateKeyToAccount>
   signedAs?: DepositProofVenue
+  account?: string
 }) {
   const message = {
     owner: ctx.user.id,
-    account: ctx.mainId,
+    account: account ?? ctx.mainId,
     main: ctx.wallet.info.address,
     depositAddress: DEPOSIT,
     chainId: BigInt(ChainId.ARBITRUM),
     nonce: 1n,
     deadline: 2n,
   }
-  const account = signer ?? privateKeyToAccount(ctx.key)
+  const key = signer ?? privateKeyToAccount(ctx.key)
   const signature = await (signedAs === DepositProofVenue.BINANCE
-    ? account.signTypedData({
+    ? key.signTypedData({
         domain: SUB_ACCOUNT_PROOF_DOMAIN,
         types: MAIN_BINANCE_DEPOSIT_ADDRESS_PROOF_TYPES,
         primaryType: "MainBinanceDepositAddress",
         message,
       })
-    : account.signTypedData({
+    : key.signTypedData({
         domain: SUB_ACCOUNT_PROOF_DOMAIN,
         types: MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES,
         primaryType: "MainBybitDepositAddress",
@@ -1168,6 +1170,19 @@ describe("Main's payments straight into its own Binance, by the deposit address 
       { requestId: "binance-3", reason: SignableRefusal.DEPOSIT_UNREAD },
       { requestId: "binance-4", reason: SignableRefusal.DEPOSIT_UNREAD },
     ])
+  })
+
+  test("is refused when Main's signature names another of the user's accounts than Main's", async () => {
+    const ctx = await setUp()
+    await venueDeposit({ ctx, venue: DepositProofVenue.BINANCE, account: "sub-1" })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: withdrawInto({ id: "binance-7", accountId: ctx.mainId, depositVenue: VenueId.BINANCE }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toHaveLength(0)
+    expect(ctx.api.calls).toContain("GET /api/v1/accounts")
+    expect(ctx.api.declines).toEqual([{ requestId: "binance-7", reason: SignableRefusal.DEPOSIT_UNREAD }])
   })
 
   test("a CCTP send into Binance is refused: Binance credits no CCTP mint", async () => {
