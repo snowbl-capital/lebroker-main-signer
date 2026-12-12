@@ -4,6 +4,8 @@ enum ApiPath {
   OPPORTUNITY_HISTORY = "/v1/opportunities/history",
   /** Markets' last 24 hours, 7 or 30 days in steps: the pair's 30-day chart, for its legs' markets. */
   SERIES = "/v1/opportunities/series",
+  /** A pair's costs at a size, priced by the service on the venues' books. */
+  OPPORTUNITIES_QUOTE = "/v1/opportunities/quote",
   VENUES = "/v1/venues",
   ASSET_LOGOS = "/v1/asset-logos",
   /** The matching: every market with its symbol. */
@@ -30,6 +32,8 @@ enum ApiPath {
   /** The public API's market stream: which markets' carry moved, as the API reads its figures every second. */
   MARKET_EVENTS = "/v1/markets/events",
   STRATEGIES = "/v1/strategies",
+  /** A form's cost preview: a POST that reads, its draft in the body. */
+  STRATEGIES_COST_PREVIEW = "/v1/strategies/cost-preview",
   ORDER_MINIMUM = "/v1/order-minimum",
   /** A pair's cost to open or close over the last days, from the market-data recorder. */
   PAIR_COST_HISTORY = "/v1/pair-cost-history",
@@ -37,6 +41,8 @@ enum ApiPath {
   TELEGRAM_CHAT = "/v1/channels/telegram/chat",
   MARGIN_KEEPER = "/v1/margin-keeper",
   MARGIN_KEEPER_SUMMARY = "/v1/margin-keeper/summary",
+  /** What a bot's sizes would leave the account, from the keeper's last read. */
+  MARGIN_KEEPER_SIZING = "/v1/margin-keeper/sizing",
   MARGIN_KEEPER_RESUME = "/v1/margin-keeper/resume",
   /** An account's protection near liquidation, for all its bots. */
   NEAR_LIQUIDATION = "/v1/near-liquidation",
@@ -76,6 +82,9 @@ enum ApiPath {
   BYBIT_KEY = "/v1/bybit-key",
   BYBIT_KEY_VERIFY = "/v1/bybit-key/verify",
   BYBIT_DEPOSIT_ADDRESS = "/v1/bybit-key/deposit-address",
+  /** The account's Binance key, made by the signer as Bybit's is: read, made (`POST`), `/verify` once its API key is pasted. */
+  BINANCE_KEY = "/v1/binance-key",
+  BINANCE_KEY_VERIFY = "/v1/binance-key/verify",
   /** Main's approval of lebroker's builder on its venues where only its own key approves it: read, and answered. */
   OWNER_BUILDERS = "/v1/owner-builders",
   /** Moves of funds between the user's accounts and venues: confirmed here, `/<id>` followed. */
@@ -105,6 +114,8 @@ enum ApiPath {
 enum ApiRefusalCode {
   /** Refused before anything of the request ran, by a process that doesn't lead: the same request is asked again. */
   NOT_LEADING = "NOT_LEADING",
+  /** Refused before anything of the request ran, every place for its kind of read taken: asked again once one frees. */
+  SLOTS_FULL = "SLOTS_FULL",
   /** A transaction's hash the chain doesn't show the service yet: just sent, the same hash is reported again. */
   TRANSACTION_UNSEEN = "TRANSACTION_UNSEEN",
 }

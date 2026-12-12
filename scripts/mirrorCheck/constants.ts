@@ -30,7 +30,7 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   { mirror: "src/lebroker/core/helpers/isRecord/isRecord.ts", source: "packages/core/src/helpers/isRecord/isRecord.ts", whole: true },
   ...["shortAddress/shortAddress", "shortAddress/constants", "shortAddress/types"].map(name => ({
     mirror: `src/lebroker/core/helpers/${name}.ts`,
-    source: `apps/web/src/domain/core/helpers/${name}.ts`,
+    source: `packages/core/src/helpers/${name}.ts`,
     whole: true,
   })),
   ...["typedValueWithIntegers", "constants", "types"].map(name => ({
@@ -57,7 +57,6 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
     whole: false,
   },
   { mirror: "src/lebroker/accounts/types.ts", source: "apps/web/src/accounts/types.ts", whole: false },
-  { mirror: "src/lebroker/accounts/grants/schema.ts", source: "apps/web/src/accounts/grants/schema.ts", whole: false },
   {
     mirror: "src/lebroker/accounts/signatureRequests/schema.ts",
     source: "apps/web/src/accounts/signatureRequests/schema.ts",
@@ -100,15 +99,11 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
     source: "packages/signer/src/relayPolicy/fixtures/relay-orders.json",
     whole: true,
   },
-  ...[
-    "digest/digest",
-    "digest/types",
-    "digest/utils",
-    "withdrawal/withdrawal",
-    "withdrawal/types",
-    "chainTransfer/chainTransfer",
-    "chainTransfer/types",
-  ].map(name => ({ mirror: `src/lebroker/signer/${name}.ts`, source: `packages/signer/src/${name}.ts`, whole: true })),
+  ...["digest/digest", "digest/types", "digest/utils", "chainTransfer/chainTransfer", "chainTransfer/types"].map(name => ({
+    mirror: `src/lebroker/signer/${name}.ts`,
+    source: `packages/signer/src/${name}.ts`,
+    whole: true,
+  })),
   ...["schema", "types", "enums", "constants"].map(name => ({
     mirror: `src/lebroker/signer/${name}.ts`,
     source: `packages/signer/src/${name}.ts`,

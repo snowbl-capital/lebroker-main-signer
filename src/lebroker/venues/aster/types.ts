@@ -6,4 +6,6 @@ type AgentNameProps = { environment: DeploymentEnvironment }
 /** The trading agent's name, which every other agent's is made from. */
 type AgentNamesProps = { name: string }
 
-export type { AgentNameProps, AgentNamesProps }
+type AsterWithdrawalChain = { chainId: number; name: string; token: string }
+
+export type { AgentNameProps, AgentNamesProps, AsterWithdrawalChain }

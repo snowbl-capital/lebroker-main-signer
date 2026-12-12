@@ -17,11 +17,9 @@ import { Refusal, SignRequestKind } from "../enums"
 import { relayBridge, signRequest } from "../schema"
 import type { PolicyDecision } from "../types"
 import { GATEWAY_CHAINS as BYBIT_GATEWAY_CHAINS } from "../../venues/bybit/constants"
-import { authorizedDelivery, deliveredUnits } from "../withdrawal/withdrawal"
 import { LIGHTER_ACCOUNT_INDEX, LIGHTER_RELAY_CHAIN, MAX_BRIDGE_TOKENS } from "./constants"
 import { MoveVenue, RelayPrimaryType, RelaySide, SourceDex } from "./enums"
 import type {
-  AuthorizedBridgeProps,
   BridgeCeilingProps,
   BridgeLighterAccountProps,
   BridgeRecipientProps,
@@ -50,14 +48,10 @@ const RECIPIENT: PolicyDecision = { allowed: false, refusal: Refusal.RELAY_BRIDG
  * as a LaMarge take into it may, with no refund paid to it: Bybit would credit neither another token nor a refund. Or,
  * for a move into Lighter, the payer's own Lighter account, by the index LaMarge names it, as Lighter itself reports its
  * owner to the signing side (`lighterOwners`), with no refund paid to that index but on Lighter itself, where Relay
- * refunds it as it delivers to it. Or the recipient of the withdrawal Main
- * authorized for the payer's account (`authorizedBridge`). Any other address or Lighter account is refused.
+ * refunds it as it delivers to it. Any other address or Lighter account is refused.
  */
-function bridgeRecipient({ terms, payer, bybitDeposit, order, lighterOwners, withdrawal }: BridgeRecipientProps): boolean {
+function bridgeRecipient({ terms, payer, bybitDeposit, order, lighterOwners }: BridgeRecipientProps): boolean {
   if (same(terms.recipient, payer)) {
-    return true
-  }
-  if (authorizedBridge({ terms, withdrawal, order })) {
     return true
   }
   if (terms.to.venue === MoveVenue.LIGHTER) {
@@ -79,29 +73,6 @@ function bridgeRecipient({ terms, payer, bybitDeposit, order, lighterOwners, wit
     same(terms.to.token, usdc) &&
     !refundsTo({ order, recipient: bybitDeposit.address })
   )
-}
-
-/**
- * Whether a move is the withdrawal Main authorized: a wallet delivery to its recipient, on its chain, of its token, with
- * no refund paid to that recipient, which would come in the origin's token on the origin's chain, neither of them Main's
- * word. What the payer pays is the whole move, its `amount_in` in the origin's LaMarge units, which bounds every part of
- * it the signer signs (`checkBridge`); it weighs dollar for dollar against `maxAmount`, in the destination's units,
- * rounded up (`deliveredUnits`). A move from or to an endpoint Relay doesn't reach is refused.
- */
-function authorizedBridge({ terms, withdrawal, order }: AuthorizedBridgeProps): boolean {
-  if (withdrawal === undefined || terms.to.venue !== MoveVenue.WALLET || refundsTo({ order, recipient: withdrawal.recipient })) {
-    return false
-  }
-  try {
-    const paid = deliveredUnits({
-      amount: BigInt(terms.amount_in),
-      fromDecimals: relayEndpoint(terms.from, RelaySide.ORIGIN).units,
-      toDecimals: relayEndpoint(terms.to, RelaySide.DESTINATION).units,
-    })
-    return authorizedDelivery({ withdrawal, recipient: terms.recipient, chainId: terms.to.chain_id, token: terms.to.token, paid })
-  } catch {
-    return false
-  }
 }
 
 /**
@@ -156,14 +127,14 @@ function bridgeCeiling({ from }: BridgeCeilingProps): bigint {
  * pay, within the move's amount, and Relay's order matching what the move's terms rebuild (Relay's pinned solver and
  * contracts, the part's amount, refunds to the payer or the recipient only, the destination's token, its share of the
  * move's floor, the recipient or the account's destination calls). The terms are the host's; what any of them could
- * buy is a delivery to the key itself, to Main's own Bybit, to a Lighter account Lighter reports Main owns or to the
- * recipient of a withdrawal Main authorized, at the move's own floor.
+ * buy is a delivery to the key itself, to Main's own Bybit or to a Lighter account Lighter reports Main owns, at the
+ * move's own floor.
  */
-function checkBridge({ bridge, payer, bybitDeposit, now, lighterOwners, withdrawal }: CheckBridgeProps): CheckedBridge | PolicyDecision {
+function checkBridge({ bridge, payer, bybitDeposit, now, lighterOwners }: CheckBridgeProps): CheckedBridge | PolicyDecision {
   if (bridge === undefined || !same(bridge.terms.payer, payer)) {
     return NOT_ALLOWED
   }
-  if (!bridgeRecipient({ terms: bridge.terms, payer, bybitDeposit, order: bridge.order, lighterOwners, withdrawal })) {
+  if (!bridgeRecipient({ terms: bridge.terms, payer, bybitDeposit, order: bridge.order, lighterOwners })) {
     return RECIPIENT
   }
   try {
@@ -193,8 +164,8 @@ function sameTyped({ request, expected }: SameTypedProps): boolean {
  * HyperCore account, with a fresh nonce: the mapping that ties the nonce to the order and the `SendAsset` that spends it
  * pay the depository Relay pins, for exactly the part.
  */
-function relaySigned({ request, payer, bybitDeposit, now, lighterOwners, withdrawal, expected }: RelaySignedProps): PolicyDecision {
-  const checked = checkBridge({ bridge: request.bridge, payer, bybitDeposit, now, lighterOwners, withdrawal })
+function relaySigned({ request, payer, bybitDeposit, now, lighterOwners, expected }: RelaySignedProps): PolicyDecision {
+  const checked = checkBridge({ bridge: request.bridge, payer, bybitDeposit, now, lighterOwners })
   if ("allowed" in checked) {
     return checked
   }
@@ -211,14 +182,13 @@ function relaySigned({ request, payer, bybitDeposit, now, lighterOwners, withdra
 }
 
 /** Relay's nonce mapping of a HyperCore bridge: the key's own wallet and depositor, the checked order's id. */
-function relayMapping({ request, payer, bybitDeposit, now, lighterOwners, withdrawal }: RelayTypedProps): PolicyDecision {
+function relayMapping({ request, payer, bybitDeposit, now, lighterOwners }: RelayTypedProps): PolicyDecision {
   return relaySigned({
     request,
     payer,
     bybitDeposit,
     now,
     lighterOwners,
-    withdrawal,
     expected: ({ checked, nonce }: ExpectedTypedProps) => bridgeAuthorization(checked.orderId, payer, nonce),
   })
 }
@@ -227,7 +197,7 @@ function relayMapping({ request, payer, bybitDeposit, now, lighterOwners, withdr
  * The HyperCore `SendAsset` of a bridge: exactly the part, to Relay's pinned depository, from the key's own HyperCore
  * account, out of the dex the bridge names (its perps, or a unified account's spot), its perps where it names none.
  */
-function relaySend({ request, payer, bybitDeposit, now, lighterOwners, withdrawal }: RelayTypedProps): PolicyDecision {
+function relaySend({ request, payer, bybitDeposit, now, lighterOwners }: RelayTypedProps): PolicyDecision {
   const sourceDex = request.bridge?.sourceDex ?? SourceDex.PERPS
   return relaySigned({
     request,
@@ -235,7 +205,6 @@ function relaySend({ request, payer, bybitDeposit, now, lighterOwners, withdrawa
     bybitDeposit,
     now,
     lighterOwners,
-    withdrawal,
     expected: ({ checked, nonce }: ExpectedTypedProps) => bridgeSendAsset(checked.expect.amountIn, nonce, sourceDex),
   })
 }
@@ -245,8 +214,8 @@ function relaySend({ request, payer, bybitDeposit, now, lighterOwners, withdrawa
  * the `approve` of the part to Relay's pinned depository, in the origin's token, or the `depositErc20` of the part for
  * that order, the key its depositor, on the origin's chain. Gas and value are the caller's checks.
  */
-function relayCall({ request, payer, bybitDeposit, now, lighterOwners, withdrawal }: RelayCallProps): PolicyDecision {
-  const checked = checkBridge({ bridge: request.bridge, payer, bybitDeposit, now, lighterOwners, withdrawal })
+function relayCall({ request, payer, bybitDeposit, now, lighterOwners }: RelayCallProps): PolicyDecision {
+  const checked = checkBridge({ bridge: request.bridge, payer, bybitDeposit, now, lighterOwners })
   if ("allowed" in checked) {
     return checked
   }

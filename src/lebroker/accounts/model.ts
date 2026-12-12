@@ -13,7 +13,6 @@ export {
   UserAccess,
   WalletKind,
 } from "./enums"
-export { grantPolicies } from "./grants/schema"
 export { isLighterKeyIndex } from "./lighterKeyIndex/lighterKeyIndex"
 export { laMargeTake, signaturePayload, typedDataPayload } from "./signatureRequests/schema"
 export { EIP712_DOMAIN } from "./typedDataFromWire/constants"

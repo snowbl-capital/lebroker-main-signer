@@ -1,7 +1,5 @@
 /** The REST paths read, on Lighter's mainnet host. */
 enum LighterEndpoint {
-  /** A market's resting orders, one by one: up to 250 a side. */
-  ORDER_BOOK_ORDERS = "/api/v1/orderBookOrders",
   /** Accounts, public: those of an L1 address, or the one at an index, with their balances and positions. */
   ACCOUNT = "/api/v1/account",
   /** The next nonce of an account's API key, read once before its first transaction; counted locally after. */

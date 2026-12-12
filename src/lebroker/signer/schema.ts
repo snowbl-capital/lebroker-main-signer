@@ -1,7 +1,7 @@
 import { MAX_FEE_BPS } from "@lamarge/sdk/protocol"
 import { isAddress, isHex, type Address, type Hex } from "viem"
 import { z } from "zod"
-import { MAX_ENDPOINT_LENGTH, MAX_MESSAGE_LENGTH, MAX_WITHDRAWAL_NONCE_LENGTH, UNSIGNED_DECIMAL } from "./constants"
+import { MAX_ENDPOINT_LENGTH, MAX_MESSAGE_LENGTH, UNSIGNED_DECIMAL } from "./constants"
 import { MessageKind, SignRequestKind, VenueId } from "./enums"
 import { TakeDestination } from "./lamargePolicy/enums"
 import { SourceDex } from "./relayPolicy/enums"
@@ -83,25 +83,6 @@ const bybitDepositProof = z.strictObject({
   signature: hex,
 })
 
-/**
- * Main's `MainWithdrawal` authorization, as its wallet signed it: what lets a sub-account pay a LaMarge take or a Relay
- * bridge delivering to another recipient than itself, a wallet delivery of `token` on `chainId`, of at most `maxAmount`
- * in that token's base units, before `deadline`, in seconds. The signer recovers it; the host's word for the recipient
- * is never taken.
- */
-const withdrawalAuthorization = z.strictObject({
-  owner: z.string().min(1),
-  account: z.string().min(1),
-  main: address,
-  recipient: address,
-  chainId: z.number().int().positive(),
-  token: address,
-  maxAmount: z.string().regex(UNSIGNED_DECIMAL),
-  nonce: z.string().min(1).max(MAX_WITHDRAWAL_NONCE_LENGTH),
-  deadline: z.number().int().positive(),
-  signature: hex,
-})
-
 /** An end of a LaMarge move: a venue account, or a wallet token on a chain. */
 const moveEndpoint = z.strictObject({
   venue: z.string().min(1),
@@ -165,8 +146,6 @@ const typedDataRequest = z.strictObject({
   bybitDeposit: bybitDepositProof.optional(),
   /** The Relay bridge a nonce mapping or a `SendAsset` to Relay's depository is for. */
   bridge: relayBridge.optional(),
-  /** Main's authorization of the withdrawal a LaMarge take's payment or a bridge delivers to. The signer checks it itself. */
-  withdrawal: withdrawalAuthorization.optional(),
 })
 
 const hyperliquidL1Request = z.strictObject({
@@ -204,8 +183,6 @@ const personalMessageRequest = z.strictObject({
    * it for. The signer checks it itself.
    */
   bybitDeposit: bybitDepositProof.optional(),
-  /** Main's authorization of the withdrawal that take delivers to. The signer checks it itself. */
-  withdrawal: withdrawalAuthorization.optional(),
 })
 
 /** A whole number in decimal, as a transaction's amounts and gas travel: within 2^256. */
@@ -235,6 +212,8 @@ const chainTransferRequest = z.strictObject({
    * which the signer reads from the venue itself before signing.
    */
   depositVenue: z.enum(VenueId).optional(),
+  /** Main's address-book approval of `to`, when the forward pays an address Main approved. The signer checks it itself. */
+  recipientApproval: recipientApproval.optional(),
 })
 
 const contractCallRequest = z.strictObject({
@@ -255,8 +234,6 @@ const contractCallRequest = z.strictObject({
   bridge: relayBridge.optional(),
   /** Main's signature of the account's Bybit deposit address, which that bridge may pay. */
   bybitDeposit: bybitDepositProof.optional(),
-  /** Main's authorization of the withdrawal that bridge delivers to. The signer checks it itself. */
-  withdrawal: withdrawalAuthorization.optional(),
 })
 
 /** GMX's `RelayParams` (gmx-synthetics `IRelayUtils.sol`), integers in decimal, as its API prepares them. */
@@ -343,5 +320,4 @@ export {
   relayBridge,
   signRequest,
   typedDataRequest,
-  withdrawalAuthorization,
 }

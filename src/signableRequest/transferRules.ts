@@ -2,6 +2,7 @@ import { COLLATERAL_ROUTE, USDC_ASSET, fromHex, transferMessage } from "@lamarge
 import { isLighterKeyIndex } from "../lebroker/accounts/model"
 import { Network, shortAddress } from "../lebroker/core/model"
 import {
+  ASTER_ARBITRUM_WITHDRAWAL,
   ASTER_MARGIN_ASSET,
   ASTER_MESSAGE_TYPES,
   ASTER_SIGN_CHAIN_IDS,
@@ -357,8 +358,8 @@ function asterWithdrawal({ typedData, user }: TypedRuleProps): SignSummary {
   expectTypes({ typedData, types: ASTER_WITHDRAWAL_TYPES, primaryType: "Action" })
   if (
     typedData.message.type !== ASTER_WITHDRAWAL_ACTION.type ||
-    typedData.message["destination Chain"] !== ASTER_WITHDRAWAL_ACTION.chain ||
-    typedData.message.token !== ASTER_WITHDRAWAL_ACTION.token ||
+    typedData.message["destination Chain"] !== ASTER_ARBITRUM_WITHDRAWAL.name ||
+    typedData.message.token !== ASTER_ARBITRUM_WITHDRAWAL.token ||
     typedData.message["aster chain"] !== ASTER_WITHDRAWAL_ACTION.asterChain
   ) {
     refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
@@ -368,7 +369,9 @@ function asterWithdrawal({ typedData, user }: TypedRuleProps): SignSummary {
   }
   return {
     action: SignSummaryText.WITHDRAW_TO_MAIN,
-    lines: [{ label: SignSummaryLabel.AMOUNT, value: amount({ value: typedData.message.amount, symbol: ASTER_WITHDRAWAL_ACTION.token }) }],
+    lines: [
+      { label: SignSummaryLabel.AMOUNT, value: amount({ value: typedData.message.amount, symbol: ASTER_ARBITRUM_WITHDRAWAL.token }) },
+    ],
     chainId: ASTER_WITHDRAWAL_DOMAIN.chainId,
   }
 }
