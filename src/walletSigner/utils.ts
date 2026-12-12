@@ -84,9 +84,9 @@ function createKeptReads<T>({ now, keepMs, pauseMs }: CreateKeptReadsProps): Kep
 /**
  * One wallet's reads of its deposit address on a venue, for Main's withdrawal or LaMarge take paid straight into it
  * (lebroker's D49, D56): read by the signer itself, for the wallet's own address, just before it signs, as the web reads
- * it (`depositAddressOf`), never the request's word: Lighter's from Lighter; Bybit's the one Main signed, read under the
- * wallet's own session and taken only once Main's signature of it recovers here; through Polymarket's bridge, the
- * address the bridge answers this signer itself. Read only for a request whose rule reads it, a withdrawal from a venue
+ * it (`depositAddressOf`), never the request's word: Lighter's from Lighter; Bybit's and Binance's the one Main signed
+ * there, read under the wallet's own session and taken only once Main's signature of it, under that venue's own type,
+ * recovers here; through Polymarket's bridge, the address the bridge answers this signer itself. Read only for a request whose rule reads it, a withdrawal from a venue
  * that pays one or a LaMarge move, so no other request makes this machine call a venue. Kept and paused per what it
  * reads: the venue paid into, whether through the bridge, and whether it's the Perps margin's step to its Deposit
  * Wallet, which reads nothing.

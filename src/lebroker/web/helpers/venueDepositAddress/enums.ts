@@ -5,6 +5,9 @@ enum VenueDepositAddressError {
   BYBIT_UNSIGNED = "Your Main hasn't signed its Bybit deposit address: sign it in Bybit's setup first. Nothing was signed.",
   BYBIT_CHANGED = "Bybit now shows another deposit address than the one your Main signed: sign it again in Bybit's setup. Nothing was signed.",
   BYBIT_NOT_MAIN = "Your Main didn't sign the Bybit deposit address this pays: nothing was signed.",
+  BINANCE_UNSIGNED = "Your Main hasn't signed its Binance deposit address: sign it in Binance's setup first. Nothing was signed.",
+  BINANCE_CHANGED = "Binance now shows another deposit address than the one your Main signed: sign it again in Binance's setup. Nothing was signed.",
+  BINANCE_NOT_MAIN = "Your Main didn't sign the Binance deposit address this pays: nothing was signed.",
 }
 
 export { VenueDepositAddressError }

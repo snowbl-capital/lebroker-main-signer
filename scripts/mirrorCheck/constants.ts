@@ -120,6 +120,8 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   })),
   { mirror: "src/lebroker/venues/bybit/enums.ts", source: "packages/signer/src/venues/bybit/enums.ts", whole: false },
   { mirror: "src/lebroker/venues/bybit/constants.ts", source: "packages/signer/src/venues/bybit/constants.ts", whole: false },
+  { mirror: "src/lebroker/venues/binance/enums.ts", source: "packages/signer/src/venues/binance/enums.ts", whole: false },
+  { mirror: "src/lebroker/venues/binance/constants.ts", source: "packages/signer/src/venues/binance/constants.ts", whole: false },
   { mirror: "src/lebroker/venues/hyperliquid/constants.ts", source: VENUE("hyperliquid/constants.ts"), whole: false },
   { mirror: "src/lebroker/venues/hyperliquid/enums.ts", source: VENUE("hyperliquid/enums.ts"), whole: false },
   { mirror: "src/lebroker/venues/hyperliquid/agents/constants.ts", source: VENUE("hyperliquid/agents/constants.ts"), whole: false },
@@ -162,6 +164,7 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
     source: `apps/web/src/config/runtime/${name}.ts`,
     whole: false,
   })),
+  { mirror: "src/lebroker/web/constants.ts", source: "apps/web/src/constants.ts", whole: false },
   { mirror: "src/lebroker/web/helpers/sameAddress/sameAddress.ts", source: "apps/web/src/helpers/sameAddress/sameAddress.ts", whole: true },
   { mirror: "src/lebroker/web/helpers/sameAddress/types.ts", source: "apps/web/src/helpers/sameAddress/types.ts", whole: true },
   ...["sharedAccountName", "constants", "types"].map(name => ({
@@ -169,7 +172,7 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
     source: `apps/web/src/helpers/sharedAccountName/${name}.ts`,
     whole: true,
   })),
-  ...["venueDepositAddress.test", "enums", "schema", "types"].map(name => ({
+  ...["venueDepositAddress.test", "constants", "enums", "schema", "types"].map(name => ({
     mirror: `src/lebroker/web/helpers/venueDepositAddress/${name}.ts`,
     source: `apps/web/src/helpers/venueDepositAddress/${name}.ts`,
     whole: true,
@@ -185,8 +188,8 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
     whole: true,
   })),
   ...["enums"].map(name => ({
-    mirror: `src/lebroker/web/hooks/bybitKey/useBybitKeyQuery/${name}.ts`,
-    source: `apps/web/src/hooks/bybitKey/useBybitKeyQuery/${name}.ts`,
+    mirror: `src/lebroker/web/hooks/venueDeposit/useVenueDepositQuery/${name}.ts`,
+    source: `apps/web/src/hooks/venueDeposit/useVenueDepositQuery/${name}.ts`,
     whole: false,
   })),
   ...[

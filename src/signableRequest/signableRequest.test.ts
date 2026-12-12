@@ -926,6 +926,13 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
     // A Lighter owner message naming no venue isn't a withdrawal Main signs.
     expect(refusalOf(fast({ depositVenue: null }))).toBe(SignableRefusal.OPAQUE)
   })
+
+  test("pays Main's Binance by the address Main signed there alone, never by the one it signed on Bybit", () => {
+    const intoBinance = fast({ depositVenue: VenueId.BINANCE, depositAddress: { venue: VenueId.BINANCE, address: BYBIT_DEPOSIT } })
+    const read = signableRequest(intoBinance)
+    expect(read.ok && read.summary.action).toBe(SignSummaryText.LIGHTER_FAST_INTO_BINANCE)
+    expect(refusalOf(fast({ depositVenue: VenueId.BINANCE }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
+  })
 })
 
 describe("Main's Polymarket bridge withdrawal straight into its own Bybit, from its Deposit Wallet", () => {
@@ -1351,6 +1358,11 @@ describe("a LaMarge move", () => {
       SignableRefusal.NOT_TAKE_RECIPIENT,
     )
     expect(refusalOf(intoBybit({ depositVenue: null }))).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
+    // Into Binance by the address Main signed there; the one read for Bybit never pays Binance.
+    expect(
+      signableRequest(intoBybit({ depositVenue: VenueId.BINANCE, depositAddress: { venue: VenueId.BINANCE, address: deposit } })).ok,
+    ).toBe(true)
+    expect(refusalOf(intoBybit({ depositVenue: VenueId.BINANCE }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
   })
 
   test("pays a take that delivers its venue's own token on its chain, every payment on the same one", () => {
@@ -1547,6 +1559,9 @@ describe("a LaMarge move", () => {
     expect(refusalOf(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT, depositAddress: other }))).toBe(
       SignableRefusal.NOT_TAKE_RECIPIENT,
     )
+    // Main's Binance deposit address, as Main signed it, alike.
+    const binance = { venue: VenueId.BINANCE, address: deposit }
+    expect(signableRequest(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BINANCE, depositAddress: binance })).ok).toBe(true)
   })
 
   test("pays a take inside Lighter to the maker's account the take names, and says what it signs and who started the move", () => {

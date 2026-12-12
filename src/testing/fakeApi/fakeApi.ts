@@ -6,6 +6,7 @@ import { getAddress, verifyMessage, verifyTypedData } from "viem"
 import { parseSiweMessage } from "viem/siwe"
 import { ApiRoute, HttpMethod } from "../../api/enums"
 import { ApiPath } from "../../lebroker/web/enums"
+import { VENUE_DEPOSITS } from "../../lebroker/web/constants"
 import { parseAddressBookMessage } from "../../lebroker/accounts/addressBookMessage/addressBookMessage"
 import {
   AddressBookStatement,
@@ -89,7 +90,8 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
   const calls: string[] = []
   const streamCapabilities: (string | null)[] = []
   const books = new Map<string, FakeEntry[]>()
-  const bybitDeposits = new Map<string, unknown>()
+  /** Main's deposit address answers, by venue then user. */
+  const venueDeposits = new Map<string, unknown>()
   const encoder = new TextEncoder()
   let failure: FailSignProps | null = null
   // Failures left for the next signatures or declines: each call takes one.
@@ -305,9 +307,10 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
             })
       case `${HttpMethod.GET} ${ApiRoute.EVENTS}`:
         return events({ request, user })
-      case `${HttpMethod.GET} ${ApiRoute.API}${ApiPath.BYBIT_DEPOSIT_ADDRESS}`: {
-        const deposit = bybitDeposits.get(user.id)
-        return deposit === undefined ? json({ body: { error: "No Bybit key" }, status: 404 }) : json({ body: deposit })
+      case `${HttpMethod.GET} ${ApiRoute.API}${ApiPath.BYBIT_DEPOSIT_ADDRESS}`:
+      case `${HttpMethod.GET} ${ApiRoute.API}${ApiPath.BINANCE_DEPOSIT_ADDRESS}`: {
+        const deposit = venueDeposits.get(`${url.pathname}:${user.id}`)
+        return deposit === undefined ? json({ body: { error: "No key on this venue" }, status: 404 }) : json({ body: deposit })
       }
       default:
         break
@@ -349,8 +352,8 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
       declineFailure = props
       declineFailuresLeft = props.times ?? 1
     },
-    setBybitDeposit: ({ userId, body }) => {
-      bybitDeposits.set(userId, body)
+    setVenueDeposit: ({ userId, venue, body }) => {
+      venueDeposits.set(`${ApiRoute.API}${VENUE_DEPOSITS[venue].path}:${userId}`, body)
     },
     addEntry: ({ userId, message, signature, recipients = [] }) => {
       books.set(userId, [...(books.get(userId) ?? []), { message, signature, recipients }])

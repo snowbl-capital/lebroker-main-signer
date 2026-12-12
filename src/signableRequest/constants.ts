@@ -129,29 +129,34 @@ const USDC = "USDC"
 const DEPOSIT_WITHDRAWAL_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = {
   [VenueId.LIGHTER]: SignSummaryText.WITHDRAW_INTO_LIGHTER,
   [VenueId.BYBIT]: SignSummaryText.WITHDRAW_INTO_BYBIT,
+  [VenueId.BINANCE]: SignSummaryText.WITHDRAW_INTO_BINANCE,
 }
 
 /**
  * What Main's CCTP send from Hyperliquid straight into a venue's deposit address does, by venue: only a venue measured to
- * credit a CCTP mint takes one, Bybit on Arbitrum.
+ * credit a CCTP mint takes one, Bybit on Arbitrum. Binance isn't: it credits a wallet's or a contract's transfer alone.
  */
 const CCTP_DEPOSIT_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = { [VenueId.BYBIT]: SignSummaryText.CCTP_INTO_BYBIT }
 
 /**
- * What Main's Lighter fast withdrawal straight into a venue's deposit address does, by venue: only Bybit, measured to
- * credit Lighter's pool contract on Arbitrum.
+ * What Main's Lighter fast withdrawal straight into a venue's deposit address does, by venue: Bybit, measured to credit
+ * Lighter's pool contract on Arbitrum, and Binance, which credits a contract's transfer there.
  */
-const LIGHTER_FAST_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = { [VenueId.BYBIT]: SignSummaryText.LIGHTER_FAST_INTO_BYBIT }
+const LIGHTER_FAST_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = {
+  [VenueId.BYBIT]: SignSummaryText.LIGHTER_FAST_INTO_BYBIT,
+  [VenueId.BINANCE]: SignSummaryText.LIGHTER_FAST_INTO_BINANCE,
+}
 
 /** The least a Lighter fast withdrawal takes, in micro-USDC: 4 USDC (Lighter's docs). */
 const LIGHTER_FAST_MIN_UNITS = 4_000_000n
 
 /**
- * What Main's Polymarket bridge withdrawal straight into a venue's deposit address does, by venue: only Bybit, measured
- * to credit the bridge's payout.
+ * What Main's Polymarket bridge withdrawal straight into a venue's deposit address does, by venue: Bybit, measured to
+ * credit the bridge's payout, and Binance, which credits a wallet's or a contract's transfer.
  */
 const POLYMARKET_BRIDGE_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = {
   [VenueId.BYBIT]: SignSummaryText.POLYMARKET_BRIDGE_INTO_BYBIT,
+  [VenueId.BINANCE]: SignSummaryText.POLYMARKET_BRIDGE_INTO_BINANCE,
 }
 
 /** The least Polymarket's bridge takes, in pUSD's millionths: 2 dollars. */
@@ -170,7 +175,7 @@ const CCTP_DEPOSIT_CHAIN_ID = ChainId.ARBITRUM
  * The venues a LaMarge take may deliver into straight, to Main's deposit address there, as Main signed it: those LaMarge
  * reaches only on chain.
  */
-const TAKE_DEPOSIT_VENUES: ReadonlySet<VenueId> = new Set([VenueId.BYBIT])
+const TAKE_DEPOSIT_VENUES: ReadonlySet<VenueId> = new Set([VenueId.BYBIT, VenueId.BINANCE])
 
 /**
  * The key a Lighter transfer's owner message names, as the signer's `LIGHTER_TRANSFER_MESSAGE` leaves it unread: its

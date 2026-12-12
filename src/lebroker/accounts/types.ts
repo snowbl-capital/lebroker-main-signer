@@ -124,7 +124,7 @@ type SignaturePayload =
       transaction: { chainId: number; to: `0x${string}`; data: `0x${string}` }
       /** A LaMarge move's Relay bridge the transaction approves or deposits for, read by the signer's own schema. */
       bridge?: unknown
-      /** Bybit, where that bridge pays Main's signed Bybit deposit address. */
+      /** Bybit or Binance, where that bridge pays the deposit address Main signed there. */
       depositVenue?: VenueId | undefined
       step?: SignatureStep | undefined
     }

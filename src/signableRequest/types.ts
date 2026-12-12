@@ -20,6 +20,7 @@ import type { AccountView, SessionUser, SharedAccountView } from "../lebroker/we
 import type { SignableRefusal, SignSummaryText } from "./enums"
 import type { SignatureRequestKind } from "../lebroker/accounts/model"
 import type { Address, Hex } from "viem"
+import type { DepositProofVenue } from "../lebroker/signer/model"
 
 type SignableAccount = Pick<AccountView, "id" | "name" | "kind" | "state" | "address">
 
@@ -275,7 +276,7 @@ type RelayCallRuleProps = RelayRuleProps & { transaction: { chainId: number; to:
 /** What a bridge's prompt shows: the move it's for, and the chain it's signed on. */
 type RelaySummaryProps = { bridge: unknown; action: string; chainId: number | null }
 
-/** The deposit address the browser read for Main, which a bridge into Bybit may pay. */
+/** The deposit address the browser read for Main, which a bridge into Bybit or Binance may pay. */
 type ProvenDepositProps = { depositAddress: ReadDepositAddress | undefined }
 
 /** The user's accounts and the sub-accounts shared with them, as the service lists them. */
@@ -464,6 +465,9 @@ type Payee = { address: string; kind: PayeeKind; name: string | null }
 /** A take's recipient: Main, or the venue deposit address Main signed. */
 type TakePayeeProps = { recipient: string; user: Pick<SessionUser, "address">; depositAddress: ReadDepositAddress | undefined }
 
+/** A deposit address Main signed on a venue, as the browser recovered Main's signature of it, and the chain it's signed for. */
+type ProvenDeposit = { venue: DepositProofVenue; address: Address; chainId: number }
+
 export type {
   AllowedChainProps,
   AmountProps,
@@ -567,4 +571,5 @@ export type {
   VenueTakeProps,
   Payee,
   TakePayeeProps,
+  ProvenDeposit,
 }

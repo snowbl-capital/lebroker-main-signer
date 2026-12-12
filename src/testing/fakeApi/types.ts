@@ -1,5 +1,6 @@
 import type { Address, Hex } from "viem"
 import type { SignaturePayload } from "../../lebroker/accounts/model"
+import type { DepositProofVenue } from "../../lebroker/signer/model"
 import type { SignatureRequestView } from "../../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
 import type { AccountView, SharedAccountView } from "../../lebroker/web/types"
 
@@ -57,8 +58,8 @@ type AddRawAccountProps = AddRawProps & { shared?: boolean }
 
 type RawItemProps = { item: unknown }
 
-/** What the service answers the user's read of Main's Bybit deposit address, as given, unchecked. */
-type SetBybitDepositProps = { userId: string; body: unknown }
+/** What the service answers the user's read of Main's deposit address on `venue`, Bybit or Binance, as given, unchecked. */
+type SetVenueDepositProps = { userId: string; venue: DepositProofVenue; body: unknown }
 
 type FakeApi = {
   url: URL
@@ -78,8 +79,8 @@ type FakeApi = {
   failNextSign: (props: FailSignProps) => void
   /** The next declines are refused with this status. */
   failNextDeclines: (props: FailSignProps) => void
-  /** Answers the user's reads of Main's Bybit deposit address so from now on; none answered before (404). */
-  setBybitDeposit: (props: SetBybitDepositProps) => void
+  /** Answers the user's reads of Main's deposit address on the venue so from now on; none answered before (404). */
+  setVenueDeposit: (props: SetVenueDepositProps) => void
   addEntry: (props: AddEntryProps) => void
   /** Stops listing an entry, as a service gone wrong may hide one. */
   removeEntry: (props: RemoveEntryProps) => void
@@ -133,7 +134,7 @@ export type {
   RequestIdProps,
   RequestProps,
   SessionBodyProps,
-  SetBybitDepositProps,
+  SetVenueDepositProps,
   SignIn,
   SignRouteProps,
   Submission,
