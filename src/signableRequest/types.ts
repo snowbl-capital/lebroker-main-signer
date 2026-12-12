@@ -275,7 +275,7 @@ type RelayCallRuleProps = RelayRuleProps & { transaction: { chainId: number; to:
 /** What a bridge's prompt shows: the move it's for, and the chain it's signed on. */
 type RelaySummaryProps = { bridge: unknown; action: string; chainId: number | null }
 
-/** The deposit address the browser read for Main, which a bridge into Bybit may pay. */
+/** The deposit address the browser read for Main, which a bridge into Bybit or Binance may pay. */
 type ProvenDepositProps = { depositAddress: ReadDepositAddress | undefined }
 
 /** The user's accounts and the sub-accounts shared with them, as the service lists them. */

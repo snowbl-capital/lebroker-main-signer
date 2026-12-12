@@ -23,9 +23,14 @@ import {
 } from "../lebroker/accounts/model"
 import { COLLATERAL_ROUTE, USDC_ASSET, fromHex, transferMessage } from "@lamarge/sdk/protocol"
 import { ChainId, Network, VenueId } from "../lebroker/core/model"
-import { MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES, SUB_ACCOUNT_PROOF_DOMAIN } from "../lebroker/signer/model"
+import {
+  DepositProofVenue,
+  MAIN_BINANCE_DEPOSIT_ADDRESS_PROOF_TYPES,
+  MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES,
+  SUB_ACCOUNT_PROOF_DOMAIN,
+} from "../lebroker/signer/model"
 import { SignRequestError } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/enums"
-import { BybitDepositState } from "../lebroker/web/hooks/bybitKey/useBybitKeyQuery/enums"
+import { VenueDepositState } from "../lebroker/web/hooks/venueDeposit/useVenueDepositQuery/enums"
 import { SignableRefusal, SignSummaryText } from "../signableRequest/enums"
 import { hyperliquidCctpSendRequest, hyperliquidWithdrawRequest } from "../signableRequest/testing/builders/builders"
 import { AsterAgentKind, HYPERLIQUID_CCTP_DOMAINS } from "../lebroker/venues/model"
@@ -1007,62 +1012,92 @@ describe("Main's Lighter transfer to its own sub-account, its accounts read from
   })
 })
 
-describe("Main's CCTP send from Hyperliquid straight into its own Bybit", () => {
-  const BYBIT = getAddress("0x52c336060d171d2f27baa3d1d3b156fb4a79289c")
+const DEPOSIT = getAddress("0x52c336060d171d2f27baa3d1d3b156fb4a79289c")
 
-  /** The service's answer for Main's Bybit deposit address: `signer`'s signature of it for Main, Main's own unless said. */
-  async function bybitDeposit({
-    ctx,
-    signer,
-  }: {
-    ctx: Awaited<ReturnType<typeof setUp>>
-    signer?: ReturnType<typeof privateKeyToAccount>
-  }) {
-    const message = {
-      owner: ctx.user.id,
-      account: ctx.mainId,
-      main: ctx.wallet.info.address,
-      depositAddress: BYBIT,
-      chainId: BigInt(ChainId.ARBITRUM),
-      nonce: 1n,
-      deadline: 2n,
-    }
-    const signature = await (signer ?? privateKeyToAccount(ctx.key)).signTypedData({
-      domain: SUB_ACCOUNT_PROOF_DOMAIN,
-      types: MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES,
-      primaryType: "MainBybitDepositAddress",
-      message,
-    })
-    ctx.api.setBybitDeposit({
-      userId: ctx.user.id,
-      body: {
-        deposit: {
-          state: BybitDepositState.SIGNED,
-          chainId: ChainId.ARBITRUM,
-          read: BYBIT,
-          signed: { ...message, chainId: ChainId.ARBITRUM, nonce: "1", deadline: "2", signature, signedAt: new Date(0).toISOString() },
-        },
+/**
+ * The service's answer for Main's deposit address on `venue`: `signer`'s signature of it for Main, Main's own unless
+ * said, under `signedAs`'s own type, `venue`'s unless said, naming `account`, Main's account unless said.
+ */
+async function venueDeposit({
+  ctx,
+  venue,
+  signer,
+  signedAs = venue,
+  account,
+}: {
+  ctx: Awaited<ReturnType<typeof setUp>>
+  venue: DepositProofVenue
+  signer?: ReturnType<typeof privateKeyToAccount>
+  signedAs?: DepositProofVenue
+  account?: string
+}) {
+  const message = {
+    owner: ctx.user.id,
+    account: account ?? ctx.mainId,
+    main: ctx.wallet.info.address,
+    depositAddress: DEPOSIT,
+    chainId: BigInt(ChainId.ARBITRUM),
+    nonce: 1n,
+    deadline: 2n,
+  }
+  const key = signer ?? privateKeyToAccount(ctx.key)
+  const signature = await (signedAs === DepositProofVenue.BINANCE
+    ? key.signTypedData({
+        domain: SUB_ACCOUNT_PROOF_DOMAIN,
+        types: MAIN_BINANCE_DEPOSIT_ADDRESS_PROOF_TYPES,
+        primaryType: "MainBinanceDepositAddress",
+        message,
+      })
+    : key.signTypedData({
+        domain: SUB_ACCOUNT_PROOF_DOMAIN,
+        types: MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES,
+        primaryType: "MainBybitDepositAddress",
+        message,
+      }))
+  ctx.api.setVenueDeposit({
+    userId: ctx.user.id,
+    venue,
+    body: {
+      deposit: {
+        state: VenueDepositState.SIGNED,
+        chainId: ChainId.ARBITRUM,
+        read: DEPOSIT,
+        signed: { ...message, chainId: ChainId.ARBITRUM, nonce: "1", deadline: "2", signature, signedAt: new Date(0).toISOString() },
       },
-    })
-  }
+    },
+  })
+}
 
-  /** Main's CCTP send of 5 USDC from Hyperliquid's spot to Bybit's deposit address on Arbitrum. */
-  function cctpSend({ id, accountId }: { id: string; accountId: string }) {
-    const typedData = hyperliquidCctpSendRequest({
-      destination: BYBIT,
-      amount: 5,
-      domain: HYPERLIQUID_CCTP_DOMAINS.get(ChainId.ARBITRUM) ?? 0,
-      nonce: Date.now(),
-      network: Network.MAINNET,
-      signatureChainId: 42161,
-    }).typedData
-    return requestOf({ id, accountId, kind: SignatureRequestKind.WITHDRAWAL, typedData, depositVenue: VenueId.BYBIT })
-  }
+/** Main's CCTP send of 5 USDC from Hyperliquid's spot to the deposit address on Arbitrum, into `depositVenue`. */
+function cctpSend({ id, accountId, depositVenue }: { id: string; accountId: string; depositVenue: VenueId }) {
+  const typedData = hyperliquidCctpSendRequest({
+    destination: DEPOSIT,
+    amount: 5,
+    domain: HYPERLIQUID_CCTP_DOMAINS.get(ChainId.ARBITRUM) ?? 0,
+    nonce: Date.now(),
+    network: Network.MAINNET,
+    signatureChainId: 42161,
+  }).typedData
+  return requestOf({ id, accountId, kind: SignatureRequestKind.WITHDRAWAL, typedData, depositVenue })
+}
 
+/** Main's Hyperliquid `withdraw3` of 5 USDC to the deposit address, into `depositVenue`. */
+function withdrawInto({ id, accountId, depositVenue }: { id: string; accountId: string; depositVenue: VenueId }) {
+  const typedData = hyperliquidWithdrawRequest({
+    destination: DEPOSIT,
+    amount: 5,
+    time: Date.now(),
+    network: Network.MAINNET,
+    signatureChainId: 42161,
+  }).typedData
+  return requestOf({ id, accountId, kind: SignatureRequestKind.WITHDRAWAL, typedData, depositVenue })
+}
+
+describe("Main's CCTP send from Hyperliquid straight into its own Bybit", () => {
   test("is signed to the deposit address Main signed, read under its own session and recovered here", async () => {
     const ctx = await setUp()
-    await bybitDeposit({ ctx })
-    ctx.api.addRequest({ userId: ctx.user.id, request: cctpSend({ id: "cctp-1", accountId: ctx.mainId }) })
+    await venueDeposit({ ctx, venue: DepositProofVenue.BYBIT })
+    ctx.api.addRequest({ userId: ctx.user.id, request: cctpSend({ id: "cctp-1", accountId: ctx.mainId, depositVenue: VenueId.BYBIT }) })
     await ctx.signer.pass()
     expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["cctp-1"])
     expect(ctx.api.calls).toContain("GET /api/v1/bybit-key/deposit-address")
@@ -1071,11 +1106,14 @@ describe("Main's CCTP send from Hyperliquid straight into its own Bybit", () => 
 
   test("is refused, and told to lebroker, when another key signed the address, or the service names none", async () => {
     const ctx = await setUp()
-    await bybitDeposit({ ctx, signer: privateKeyToAccount(generatePrivateKey()) })
-    ctx.api.addRequest({ userId: ctx.user.id, request: cctpSend({ id: "cctp-2", accountId: ctx.mainId }) })
+    await venueDeposit({ ctx, venue: DepositProofVenue.BYBIT, signer: privateKeyToAccount(generatePrivateKey()) })
+    ctx.api.addRequest({ userId: ctx.user.id, request: cctpSend({ id: "cctp-2", accountId: ctx.mainId, depositVenue: VenueId.BYBIT }) })
     await ctx.signer.pass()
     const other = await setUp({ userId: "user-2" })
-    other.api.addRequest({ userId: other.user.id, request: cctpSend({ id: "cctp-3", accountId: other.mainId }) })
+    other.api.addRequest({
+      userId: other.user.id,
+      request: cctpSend({ id: "cctp-3", accountId: other.mainId, depositVenue: VenueId.BYBIT }),
+    })
     await other.signer.pass()
     expect([...ctx.api.submissions, ...other.api.submissions]).toHaveLength(0)
     expect([...ctx.api.declines, ...other.api.declines]).toEqual([
@@ -1085,60 +1123,103 @@ describe("Main's CCTP send from Hyperliquid straight into its own Bybit", () => 
   })
 })
 
-describe("Binance, which leneutre never asks Main's wallet to sign for through a request", () => {
-  /** Main's proof of its Binance key, as leneutre's setup dialog asks it of the browser wallet, never as a request. */
-  const BINANCE_KEY_PROOF = {
-    domain: SUB_ACCOUNT_PROOF_DOMAIN,
-    types: {
-      MainBinanceAccount: [
-        { name: "owner", type: "string" },
-        { name: "account", type: "string" },
-        { name: "main", type: "address" },
-        { name: "nonce", type: "uint256" },
-        { name: "deadline", type: "uint256" },
-      ],
-    },
-    primaryType: "MainBinanceAccount",
-  }
+describe("Main's payments straight into its own Binance, by the deposit address Main signed there", () => {
+  test("a Hyperliquid withdrawal is signed to the address read from Binance's own route and recovered under Binance's type", async () => {
+    const ctx = await setUp()
+    await venueDeposit({ ctx, venue: DepositProofVenue.BINANCE })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: withdrawInto({ id: "binance-1", accountId: ctx.mainId, depositVenue: VenueId.BINANCE }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["binance-1"])
+    expect(ctx.api.calls).toContain("GET /api/v1/binance-key/deposit-address")
+    expect(ctx.api.calls).not.toContain("GET /api/v1/bybit-key/deposit-address")
+    expect(ctx.logs.read().find(line => line.event === LogEvent.SIGNED)).toMatchObject({
+      action: SignSummaryText.WITHDRAW_INTO_BINANCE,
+    })
+  })
 
-  test("a Binance key's proof asked as a setup request is refused, never signed, and told to lebroker", async () => {
+  test("is refused when the address Main signed is Bybit's, or another key signed it, and when none is signed", async () => {
+    const ctx = await setUp()
+    // Main's own signature, of the same address, as its Bybit one: it binds Bybit's address alone.
+    await venueDeposit({ ctx, venue: DepositProofVenue.BINANCE, signedAs: DepositProofVenue.BYBIT })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: withdrawInto({ id: "binance-2", accountId: ctx.mainId, depositVenue: VenueId.BINANCE }),
+    })
+    await ctx.signer.pass()
+    const stranger = await setUp({ userId: "user-2" })
+    await venueDeposit({ ctx: stranger, venue: DepositProofVenue.BINANCE, signer: privateKeyToAccount(generatePrivateKey()) })
+    stranger.api.addRequest({
+      userId: stranger.user.id,
+      request: withdrawInto({ id: "binance-3", accountId: stranger.mainId, depositVenue: VenueId.BINANCE }),
+    })
+    await stranger.signer.pass()
+    const unsigned = await setUp({ userId: "user-3" })
+    // Only Bybit's is signed: Binance's is read from its own route, which answers none.
+    await venueDeposit({ ctx: unsigned, venue: DepositProofVenue.BYBIT })
+    unsigned.api.addRequest({
+      userId: unsigned.user.id,
+      request: withdrawInto({ id: "binance-4", accountId: unsigned.mainId, depositVenue: VenueId.BINANCE }),
+    })
+    await unsigned.signer.pass()
+    expect([...ctx.api.submissions, ...stranger.api.submissions, ...unsigned.api.submissions]).toHaveLength(0)
+    expect([...ctx.api.declines, ...stranger.api.declines, ...unsigned.api.declines]).toEqual([
+      { requestId: "binance-2", reason: SignableRefusal.DEPOSIT_UNREAD },
+      { requestId: "binance-3", reason: SignableRefusal.DEPOSIT_UNREAD },
+      { requestId: "binance-4", reason: SignableRefusal.DEPOSIT_UNREAD },
+    ])
+  })
+
+  test("is refused when Main's signature names another of the user's accounts than Main's", async () => {
+    const ctx = await setUp()
+    await venueDeposit({ ctx, venue: DepositProofVenue.BINANCE, account: "sub-1" })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: withdrawInto({ id: "binance-7", accountId: ctx.mainId, depositVenue: VenueId.BINANCE }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toHaveLength(0)
+    expect(ctx.api.calls).toContain("GET /api/v1/accounts")
+    expect(ctx.api.declines).toEqual([{ requestId: "binance-7", reason: SignableRefusal.DEPOSIT_UNREAD }])
+  })
+
+  test("a CCTP send into Binance is refused: Binance credits no CCTP mint", async () => {
+    const ctx = await setUp()
+    await venueDeposit({ ctx, venue: DepositProofVenue.BINANCE })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: cctpSend({ id: "binance-5", accountId: ctx.mainId, depositVenue: VenueId.BINANCE }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.submissions).toHaveLength(0)
+    expect(ctx.api.declines).toEqual([{ requestId: "binance-5", reason: SignableRefusal.DEPOSIT_VENUE }])
+  })
+
+  test("a Binance key's proof asked as a setup request is still refused: the browser signs it in Binance's setup", async () => {
     const ctx = await setUp()
     const typedData = {
-      ...BINANCE_KEY_PROOF,
+      domain: SUB_ACCOUNT_PROOF_DOMAIN,
+      types: {
+        MainBinanceAccount: [
+          { name: "owner", type: "string" },
+          { name: "account", type: "string" },
+          { name: "main", type: "address" },
+          { name: "nonce", type: "uint256" },
+          { name: "deadline", type: "uint256" },
+        ],
+      },
+      primaryType: "MainBinanceAccount",
       message: { owner: ctx.user.id, account: ctx.mainId, main: ctx.wallet.info.address, nonce: 1n, deadline: 2n },
     }
     ctx.api.addRequest({
       userId: ctx.user.id,
-      request: requestOf({ id: "binance-1", accountId: ctx.mainId, venue: VenueId.BINANCE, typedData }),
+      request: requestOf({ id: "binance-6", accountId: ctx.mainId, venue: VenueId.BINANCE, typedData }),
     })
     await ctx.signer.pass()
     expect(ctx.api.submissions).toHaveLength(0)
-    expect(ctx.api.declines).toEqual([{ requestId: "binance-1", reason: SignableRefusal.UNKNOWN_VENUE }])
-  })
-
-  test("a withdrawal from Hyperliquid that names Binance as its deposit venue is refused, and no deposit address is read", async () => {
-    const ctx = await setUp()
-    const typedData = hyperliquidWithdrawRequest({
-      destination: STRANGER,
-      amount: 5,
-      time: Date.now(),
-      network: Network.MAINNET,
-      signatureChainId: 42161,
-    }).typedData
-    ctx.api.addRequest({
-      userId: ctx.user.id,
-      request: requestOf({
-        id: "binance-2",
-        accountId: ctx.mainId,
-        kind: SignatureRequestKind.WITHDRAWAL,
-        typedData,
-        depositVenue: VenueId.BINANCE,
-      }),
-    })
-    await ctx.signer.pass()
-    expect(ctx.api.submissions).toHaveLength(0)
-    expect(ctx.api.calls.filter(call => call.includes("deposit-address"))).toHaveLength(0)
-    expect(ctx.api.declines).toEqual([{ requestId: "binance-2", reason: SignableRefusal.DEPOSIT_VENUE }])
+    expect(ctx.api.declines).toEqual([{ requestId: "binance-6", reason: SignableRefusal.UNKNOWN_VENUE }])
   })
 })
 

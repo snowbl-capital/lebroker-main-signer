@@ -37,11 +37,11 @@ enum SignableRefusal {
   DEPOSIT_TOO_SMALL = "This withdrawal is less than the venue opens an account from once Hyperliquid's fee is out.",
   DEPOSIT_UNREAD = "The venue's deposit address for your Main couldn't be read just now: nothing was signed.",
   /** A LaMarge move's Relay bridge, held to the same checks the signer holds a sub-account's to. */
-  RELAY_BRIDGE = "This bridge isn't part of a LaMarge move paying you, your own Lighter account or your signed Bybit deposit address, or Relay's order doesn't match it: nothing was signed.",
+  RELAY_BRIDGE = "This bridge isn't part of a LaMarge move paying you, your own Lighter account or a Bybit or Binance deposit address your Main signed, or Relay's order doesn't match it: nothing was signed.",
   NOT_DEPOSIT_ADDRESS = "This withdrawal pays an address that isn't the venue's deposit address for your Main.",
   /** Lighter's fast withdrawal is a transfer to its pool, which leneutre pins. */
   /** Main's Deposit Wallet batch for Polymarket's bridge: one pUSD transfer, to the address the browser asked the bridge for. */
-  NOT_BRIDGE_ADDRESS = "This batch pays another address than the one Polymarket's bridge gave your browser for your Bybit deposit address.",
+  NOT_BRIDGE_ADDRESS = "This batch pays another address than the one Polymarket's bridge gave your browser for the deposit address your Main signed.",
   NOT_DEPOSIT_WALLET = "This batch is for another wallet than your Main's own Polymarket Deposit Wallet.",
   NOT_FAST_WITHDRAW_POOL = "This Lighter withdrawal goes to another account than Lighter's fast-withdrawal pool leneutre signs for.",
   /** A LaMarge send on Polymarket, whose wallet prompt shows a hash, without the operation it hashes. */
@@ -69,9 +69,12 @@ enum SignSummaryText {
   WITHDRAW_TO_MAIN = "Withdraw funds to Main's own wallet",
   WITHDRAW_INTO_LIGHTER = "Withdraw funds from Main's Hyperliquid straight into Main's own Lighter account, which opens it",
   WITHDRAW_INTO_BYBIT = "Withdraw funds from Main's Hyperliquid straight into Main's own Bybit account, by its deposit address",
+  WITHDRAW_INTO_BINANCE = "Withdraw funds from Main's Hyperliquid straight into Main's own Binance account, by its deposit address",
   LIGHTER_FAST_INTO_BYBIT = "Withdraw funds from Main's Lighter straight into Main's own Bybit account by a fast withdrawal, to its deposit address",
-  POLYMARKET_PERPS_TO_WALLET = "Withdraw Main's Polymarket Perps margin to Main's own Polymarket Deposit Wallet, which Polymarket's bridge then pays into Main's Bybit account from",
+  LIGHTER_FAST_INTO_BINANCE = "Withdraw funds from Main's Lighter straight into Main's own Binance account by a fast withdrawal, to its deposit address",
+  POLYMARKET_PERPS_TO_WALLET = "Withdraw Main's Polymarket Perps margin to Main's own Polymarket Deposit Wallet, which Polymarket's bridge then pays into Main's own Bybit or Binance account from",
   POLYMARKET_BRIDGE_INTO_BYBIT = "Withdraw funds from Main's Polymarket Deposit Wallet straight into Main's own Bybit account through Polymarket's bridge",
+  POLYMARKET_BRIDGE_INTO_BINANCE = "Withdraw funds from Main's Polymarket Deposit Wallet straight into Main's own Binance account through Polymarket's bridge",
   CCTP_INTO_BYBIT = "Send funds from Main's Hyperliquid straight into Main's own Bybit account through Circle's CCTP, by its deposit address",
   LAMARGE_PERMIT = "Let LaMarge's escrow take this token from Main when Main signs a move",
   LAMARGE_PAYMENT = "Pay a LaMarge move into its escrow",

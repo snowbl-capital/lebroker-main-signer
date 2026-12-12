@@ -1,5 +1,6 @@
 import { ATTESTERS, verifyAttestation, type Attested, type SignRequest } from "@lamarge/sdk/attestation"
-import { SignaturePayloadKind, SignatureRequestKind, typedDataFromWire } from "../../../../accounts/model"
+import { fetchAccounts } from "../../accounts/useAccountsQueryList/utils"
+import { AccountKind, SignaturePayloadKind, SignatureRequestKind, typedDataFromWire } from "../../../../accounts/model"
 import { ChainId, VenueId } from "../../../../core/model"
 import { ARBITRUM_USDC } from "../../../../venues/model"
 import { polymarketBridgeAddress } from "../../../helpers/polymarketBridgeAddress/polymarketBridgeAddress"
@@ -9,16 +10,25 @@ import { lighterAccountAddresses } from "../../../helpers/lighterAccountAddresse
 import { LAMARGE_DEPLOYMENTS, POLYMARKET_PERPS_WITHDRAW_TYPE } from "../../../../../signableRequest/constants"
 import type { ReadDepositAddress } from "../../../../../signableRequest/types"
 import { venueDepositAddress } from "../../../helpers/venueDepositAddress/venueDepositAddress"
+import type { DepositOwner } from "../../../helpers/venueDepositAddress/types"
+import { depositProofVenue } from "../../../helpers/depositProofVenue/depositProofVenue"
 import { ATTESTED_TAKE_ACTIONS } from "./constants"
 import { SignRequestError } from "./enums"
-import type { AttestedOfProps, AttestedRequestProps, AttestedTakeProps, DepositAddressOfProps, LighterAccountsOfProps } from "./types"
+import type {
+  AttestedOfProps,
+  AttestedRequestProps,
+  AttestedTakeProps,
+  DepositAddressOfProps,
+  DepositOwnerOfProps,
+  LighterAccountsOfProps,
+} from "./types"
 
 /**
  * For Main's withdrawal straight into a venue's deposit address for Main, that address, read by the browser itself
  * from the venue the request names, for the address of the wallet that signs, just before it signs, and for one through
  * Polymarket's bridge, the address the bridge answers the browser as paying it; nothing for any other request. A read that fails, or a wallet that shows no address, throws: nothing is signed.
  */
-async function depositAddressOf({ request, address }: DepositAddressOfProps): Promise<ReadDepositAddress | undefined> {
+async function depositAddressOf({ request, address, userId }: DepositAddressOfProps): Promise<ReadDepositAddress | undefined> {
   const venue = request.payload.depositVenue
   // Main's Perps margin withdrawn to its own Deposit Wallet first: no deposit address of the venue's in it.
   const toWallet =
@@ -29,7 +39,8 @@ async function depositAddressOf({ request, address }: DepositAddressOfProps): Pr
   if (address === null) {
     throw new Error(SignRequestError.NOT_CONNECTED)
   }
-  const deposit = await venueDepositAddress({ venue, address })
+  const owner = depositProofVenue({ venue }) === undefined ? undefined : await depositOwnerOf({ userId })
+  const deposit = await venueDepositAddress({ venue, address, ...(owner === undefined ? {} : { owner }) })
   if (request.venue !== VenueId.POLYMARKET_PERPS) {
     return { venue, address: deposit }
   }
@@ -41,6 +52,19 @@ async function depositAddressOf({ request, address }: DepositAddressOfProps): Pr
     token: ARBITRUM_USDC.address,
   })
   return { venue, address: deposit, payTo }
+}
+
+/** The session user and Main's own account, which Main's signature of a venue's deposit address must name. */
+async function depositOwnerOf({ userId }: DepositOwnerOfProps): Promise<DepositOwner> {
+  if (userId === null) {
+    throw new Error(SignRequestError.SIGNED_OUT)
+  }
+  const listed = await fetchAccounts().catch(() => null)
+  const main = listed?.accounts.find(account => account.kind === AccountKind.MAIN)
+  if (main === undefined) {
+    throw new Error(SignRequestError.NO_MAIN_ACCOUNT)
+  }
+  return { userId, accountId: main.id }
 }
 
 /**

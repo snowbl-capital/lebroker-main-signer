@@ -57,6 +57,15 @@ enum MessageKind {
   LAMARGE_LIGHTER_TAKE = "lamargeLighterTake",
 }
 
+/**
+ * A venue whose USDC deposit address, on a chain, Main signs for an account (`VenueDepositProof`): the signer reads
+ * neither venue, so only Main's word binds it. Values as `VenueId`'s.
+ */
+enum DepositProofVenue {
+  BYBIT = "bybit",
+  BINANCE = "binance",
+}
+
 /** Why the signer refused: the only text it answers with, never a key or a stack. */
 enum Refusal {
   INVALID_REQUEST = "The request doesn't match any request the signer takes.",
@@ -89,8 +98,8 @@ enum Refusal {
   KEY_LIMIT = "As many sub-account keys have been made as the signer allows this week.",
   NO_DELEGATED_KEYS = "This signer makes no delegated keys: it holds no key to seal them under.",
   FEE_TOO_HIGH = "This fee is over the signer's cap: the venue's quote and a margin.",
-  FAST_WITHDRAW_NOT_ALLOWED = "A Lighter fast withdrawal is signed only for Main's own key or a sub-account's, to the Bybit deposit address Main signed for that account on Arbitrum.",
-  FAST_WITHDRAW_TOO_SMALL = "A sub-account's Lighter fast withdrawal into Bybit carries 2 USDC at least.",
+  FAST_WITHDRAW_NOT_ALLOWED = "A Lighter fast withdrawal is signed only for Main's own key or a sub-account's, to a Bybit or Binance deposit address Main signed for that account on Arbitrum.",
+  FAST_WITHDRAW_TOO_SMALL = "A sub-account's Lighter fast withdrawal into Bybit or Binance carries 2 USDC at least.",
   LIGHTER_SPOT_ORDER_NOT_ALLOWED = "On a Lighter spot market, an order is signed only as a sale for USDC.",
   DEADLINE_TOO_FAR = "A Lighter auth token lasts 8 hours at most.",
   NOT_SUPERSEDED = "A delegated key is retired only for a live, newer key of the same account, venue, role, parent and Main.",
@@ -111,14 +120,14 @@ enum Refusal {
   LAMARGE_NOT_ALLOWED = "This LaMarge setup request isn't one LaMarge's SDK allows for this key's own account on LaMarge's pinned deployment.",
   LAMARGE_PAYMENT_NOT_ALLOWED = "This LaMarge payment isn't one LaMarge's SDK allows from this key's own account, for the take it pays.",
   LAMARGE_NO_TAKE = "A LaMarge payment inside a venue is signed only with the take it pays: none came with it.",
-  LAMARGE_TAKE_RECIPIENT = "A LaMarge take this key pays delivers only to the key's own address, or to the Bybit deposit address Main signed for its account, on that chain.",
+  LAMARGE_TAKE_RECIPIENT = "A LaMarge take this key pays delivers only to the key's own address, or to a Bybit or Binance deposit address Main signed for its account, on that chain.",
   LAMARGE_TAKE_DELIVERY = "A LaMarge take this key pays delivers only its venue's own token, on its chain, all its payments on one.",
   LAMARGE_TAKE_LOSS = "This LaMarge take brings back less than leneutre ever lets a take lose of what it pays.",
-  RELAY_BRIDGE_RECIPIENT = "A Relay bridge this key pays delivers only to the key's own address or account, or to the Bybit deposit address Main signed for its account, on that chain.",
+  RELAY_BRIDGE_RECIPIENT = "A Relay bridge this key pays delivers only to the key's own address or account, or to a Bybit or Binance deposit address Main signed for its account, on that chain.",
   RELAY_BRIDGE_NOT_ALLOWED = "This isn't a Relay bridge LaMarge's SDK allows from this key, for the move and order it names.",
-  DEPOSIT_VENUE_NOT_ALLOWED = "A Hyperliquid withdrawal is paid straight only into Lighter's deposit address, which the signer reads, or Bybit's, which Main signed.",
-  DEPOSIT_TOO_SMALL = "A Hyperliquid withdrawal into a venue must carry Hyperliquid's $1 fee and the venue's least deposit: 6 USDC into Lighter, 2 into Bybit.",
-  BYBIT_DEPOSIT_UNSIGNED = "A payment into Bybit goes only to the deposit address Main signed for this account, on that chain: no such signature came with it.",
+  DEPOSIT_VENUE_NOT_ALLOWED = "A Hyperliquid withdrawal is paid straight only into Lighter's deposit address, which the signer reads, or Bybit's or Binance's, which Main signed.",
+  DEPOSIT_TOO_SMALL = "A Hyperliquid withdrawal into a venue must carry Hyperliquid's $1 fee and the venue's least deposit: 6 USDC into Lighter, 2 into Bybit or Binance.",
+  VENUE_DEPOSIT_UNSIGNED = "A payment into Bybit or Binance goes only to the deposit address Main signed for this account on that venue, on that chain: no such signature came with it.",
   DEPOSIT_NOT_ALLOWED = "Only a Hyperliquid withdrawal is paid straight into a venue's deposit address.",
   DEPOSIT_ADDRESS_UNREAD = "The venue's deposit address for this account couldn't be read, so its withdrawal there isn't signed.",
   DEPOSIT_ADDRESS_NOT_ALLOWED = "A withdrawal into a venue goes only to the deposit address the signer read from that venue for this account's own address.",
@@ -141,6 +150,10 @@ enum Refusal {
   BINANCE_REQUEST_NOT_ALLOWED = "This Binance request isn't one the signer signs.",
   BINANCE_PARAMETER_NOT_ALLOWED = "This Binance read carries a parameter the signer doesn't sign.",
   BINANCE_TRADE_NOT_ALLOWED = "A Binance order, cancel, leverage, margin type or isolated margin is signed only with the fields leneutre's trader sends.",
+  BINANCE_TRANSFER_NOT_ALLOWED = "A Binance transfer is signed only in USDC, between the account's own USDⓈ-M futures wallet and its Spot wallet.",
+  BINANCE_WITHDRAWAL_NOT_ALLOWED = "A Binance withdrawal is signed only in USDC, on chain on Arbitrum or Polygon, from the Spot wallet.",
+  BINANCE_CONTRACT_MAIN_WITHDRAWAL = "A Binance withdrawal isn't signed to a contract wallet's Main: Binance could pay it on another network than the one asked, where the wallet may not exist.",
+  BINANCE_WITHDRAWAL_DESTINATION = "A Binance withdrawal goes only to its account's own address: Main's for Main's key, the sub-account's for a key made under it.",
   GMX_RELAY_NOT_ALLOWED = "This GMX relay request isn't one the signer signs: a Batch to GMX's relay router on Arbitrum, its relay parameters as hashed, with no external call, swap or other token.",
   GMX_DEADLINE_NOT_ALLOWED = "A GMX relay request is signed only while its deadline is ahead, within the hour GMX's API gives it and a few minutes.",
   GMX_ORDER_NOT_ALLOWED = "A GMX order is signed only as a market order in USDC, its outputs to the account it trades for, with no swap or callback, and any UI fee or referral code leneutre's own.",
@@ -152,4 +165,4 @@ enum Refusal {
   BATCH_OUT_OF_TIME = "The batch ran out of time before this request: it wasn't signed, and may be sent again.",
 }
 
-export { MessageKind, Refusal, SignRequestKind, VenueId }
+export { DepositProofVenue, MessageKind, Refusal, SignRequestKind, VenueId }

@@ -1,7 +1,9 @@
 import { ESCROW_DEPLOYMENTS, type DeploymentManifest, type TakeFill } from "@lamarge/sdk/protocol"
 import { AccountKind, AccountState } from "../lebroker/accounts/model"
 import { EIP712_DOMAIN } from "../lebroker/accounts/model"
-import { ChainId, VenueId, shortAddress } from "../lebroker/core/model"
+import { depositProofVenue } from "../lebroker/web/helpers/depositProofVenue/depositProofVenue"
+import type { ProvenVenueDeposit } from "../lebroker/signer/model"
+import { ChainId, shortAddress } from "../lebroker/core/model"
 import { getAddress } from "viem"
 import { formatDate } from "../helpers/formatDate/formatDate"
 import { sameAddress } from "../lebroker/web/helpers/sameAddress/sameAddress"
@@ -169,7 +171,6 @@ function hexIndex({ hex }: HexIndexProps): number {
   return Number.isSafeInteger(value) ? value : refuse({ refusal: SignableRefusal.UNKNOWN_SHAPE })
 }
 
-/** An account funds go to, by its name and short address. */
 function toAccount({ account }: ToAccountProps): string {
   return account.address === null ? account.name : `${account.name} (${shortAddress({ address: account.address })})`
 }
@@ -218,16 +219,19 @@ function ruleAccounts({ accounts, shared = [] }: RuleAccountsProps): SignableAcc
 }
 
 /**
- * Main's Bybit deposit address, as the browser recovered Main's own signature of it on Arbitrum, the chain Main signs it
- * for: what a bridge into Bybit may pay. None for any other venue, or where nothing was read.
+ * Main's deposit address on a venue whose address Main signs, Bybit or Binance, with that venue, as the browser recovered
+ * Main's own signature of it under the venue's type on Arbitrum, the chain Main signs it for: what a bridge into that
+ * venue may pay, and only into it. None for any other venue, or where nothing was read.
  */
-function provenDeposit({ depositAddress }: ProvenDepositProps): { address: `0x${string}`; chainId: number } | undefined {
-  if (depositAddress?.venue !== VenueId.BYBIT) {
+function provenDeposit({ depositAddress }: ProvenDepositProps): ProvenVenueDeposit | undefined {
+  const venue = depositAddress === undefined ? undefined : depositProofVenue({ venue: depositAddress.venue })
+  if (depositAddress === undefined || venue === undefined) {
     return undefined
   }
-  return { address: getAddress(depositAddress.address), chainId: ChainId.ARBITRUM }
+  return { venue, address: getAddress(depositAddress.address), chainId: ChainId.ARBITRUM }
 }
 
+/** An account funds go to, by its name and short address. */
 /** Who a take pays in the end: Main itself, or the venue's deposit address Main signed. */
 function takePayee({ recipient, user, depositAddress }: TakePayeeProps): Payee {
   return isAddress({ address: recipient, other: user.address })

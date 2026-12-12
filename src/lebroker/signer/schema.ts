@@ -2,7 +2,7 @@ import { MAX_FEE_BPS } from "@lamarge/sdk/protocol"
 import { isAddress, isHex, type Address, type Hex } from "viem"
 import { z } from "zod"
 import { MAX_ENDPOINT_LENGTH, MAX_MESSAGE_LENGTH, UNSIGNED_DECIMAL } from "./constants"
-import { MessageKind, SignRequestKind, VenueId } from "./enums"
+import { DepositProofVenue, MessageKind, SignRequestKind, VenueId } from "./enums"
 import { TakeDestination } from "./lamargePolicy/enums"
 import { SourceDex } from "./relayPolicy/enums"
 import type { OpWire } from "./types"
@@ -68,11 +68,13 @@ const laMargeTake = z.strictObject({
 })
 
 /**
- * Main's `MainBybitDepositAddress` signature of an account's Bybit deposit address, as the host keeps it: what a
- * payment into that account's Bybit may pay, a Lighter fast withdrawal's, a sub-account's Hyperliquid withdrawal's or
- * its LaMarge take's delivery. The signer recovers it; the host's word for the address is never taken.
+ * Main's signature of an account's deposit address on a venue, as the host keeps it: `MainBybitDepositAddress` for
+ * Bybit's, `MainBinanceDepositAddress` for Binance's, by `venue`. What a payment into that account's venue may pay, a
+ * Lighter fast withdrawal's, a sub-account's Hyperliquid withdrawal's or its LaMarge take's delivery. The signer
+ * recovers it under its venue's type alone; the host's word for the address is never taken.
  */
-const bybitDepositProof = z.strictObject({
+const venueDepositProof = z.strictObject({
+  venue: z.enum(DepositProofVenue),
   owner: z.string().min(1),
   account: z.string().min(1),
   main: address,
@@ -140,10 +142,10 @@ const typedDataRequest = z.strictObject({
    */
   depositVenue: z.enum(VenueId).optional(),
   /**
-   * Main's signature of the sub-account's Bybit deposit address: what its Hyperliquid withdrawal into Bybit, or its
+   * Main's signature of the sub-account's deposit address on a venue: what its Hyperliquid withdrawal into that venue, or its
    * LaMarge take's delivery, may pay, on the chain Main signed it for. The signer checks it itself.
    */
-  bybitDeposit: bybitDepositProof.optional(),
+  venueDeposit: venueDepositProof.optional(),
   /** The Relay bridge a nonce mapping or a `SendAsset` to Relay's depository is for. */
   bridge: relayBridge.optional(),
 })
@@ -179,10 +181,10 @@ const personalMessageRequest = z.strictObject({
   /** The LaMarge take a sub-account's transfer inside Lighter pays its maker. */
   take: laMargeTake.optional(),
   /**
-   * Main's signature of the sub-account's Bybit deposit address: what that take may deliver to, on the chain Main signed
+   * Main's signature of the sub-account's deposit address on a venue: what that take may deliver to, on the chain Main signed
    * it for. The signer checks it itself.
    */
-  bybitDeposit: bybitDepositProof.optional(),
+  venueDeposit: venueDepositProof.optional(),
 })
 
 /** A whole number in decimal, as a transaction's amounts and gas travel: within 2^256. */
@@ -232,8 +234,8 @@ const contractCallRequest = z.strictObject({
   maxPriorityFeePerGas: decimalInteger,
   /** The Relay bridge an `approve` of Relay's depository or a `depositErc20` into it is for. */
   bridge: relayBridge.optional(),
-  /** Main's signature of the account's Bybit deposit address, which that bridge may pay. */
-  bybitDeposit: bybitDepositProof.optional(),
+  /** Main's signature of the account's deposit address on a venue, which that bridge may pay. */
+  venueDeposit: venueDepositProof.optional(),
 })
 
 /** GMX's `RelayParams` (gmx-synthetics `IRelayUtils.sol`), integers in decimal, as its API prepares them. */
@@ -300,7 +302,7 @@ const signRequest = z.discriminatedUnion("kind", [
 
 export {
   address,
-  bybitDepositProof,
+  venueDepositProof,
   chainTransferRequest,
   contractCallRequest,
   decimalInteger,

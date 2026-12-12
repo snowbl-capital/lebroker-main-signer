@@ -159,7 +159,7 @@ type KeptReads<T> = (props: KeptReadProps<T>) => Promise<T | undefined>
 
 /**
  * `address`: the signing wallet's own, the L1 address the venue's deposit address must credit; `client`: its session,
- * which Bybit's signed address is read under.
+ * which Bybit's and Binance's signed addresses are read under.
  */
 type CreateDepositAddressReaderProps = { address: string; client: ApiClient; now: () => number; onFailure: OnReadFailure }
 

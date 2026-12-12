@@ -159,8 +159,8 @@ function hyperliquidWithdrawal({ typedData, ...props }: TypedRuleProps): SignSum
 /**
  * Hyperliquid's `withdraw3` of Main's straight into a venue's deposit address for Main, which opens Main's account there
  * from inside lebroker with no gas: a venue the signer's least lists, at least that least, on mainnet, and only to
- * the address the signing side read itself for Main's own address just now: Lighter's from Lighter, Bybit's the one
- * Main signed, its signature recovered in the browser. An address the request names alone is never taken: Lighter's
+ * the address the signing side read itself for Main's own address just now: Lighter's from Lighter, Bybit's and
+ * Binance's the one Main signed, its signature recovered in the browser under that venue's own type. An address the request names alone is never taken: Lighter's
  * intent address credits whichever L1 address it was made for.
  */
 function hyperliquidDepositWithdrawal({ typedData, ...props }: DepositWithdrawalRuleProps): SignSummary {
@@ -252,9 +252,9 @@ function hyperliquidCctpDeposit({ depositVenue, ...props }: DepositWithdrawalRul
 
 /**
  * Main's Polymarket Deposit Wallet batch, straight into a venue's deposit address for Main through Polymarket's bridge:
- * a venue measured to credit the bridge's payout only, Bybit; for Main's own Deposit Wallet, derived in the browser
+ * a venue that credits the bridge's payout only, Bybit or Binance; for Main's own Deposit Wallet, derived in the browser
  * from Main's address, on Polygon; one call only, a transfer of pUSD of at least the bridge's least, with no value; to
- * the address Polymarket's bridge answered the browser itself as paying the Bybit deposit address Main signed; lasting
+ * the address Polymarket's bridge answered the browser itself as paying the venue's deposit address Main signed; lasting
  * no longer than lebroker asks. The request's word for either address is never taken.
  */
 function polymarketBridgeDeposit({ typedData, user, depositVenue, depositAddress, askedAt }: DepositWithdrawalRuleProps): SignSummary {
@@ -318,7 +318,7 @@ function polymarketBridgeDeposit({ typedData, user, depositVenue, depositAddress
 
 /**
  * Main's withdrawal of its Polymarket Perps margin to its own Deposit Wallet, the step before Polymarket's bridge pays a
- * venue's deposit address for Main from there: only for a venue the bridge pays straight, Bybit; in the Perps deposit
+ * venue's deposit address for Main from there: only for a venue the bridge pays straight, Bybit or Binance; in the Perps deposit
  * contract's domain on Polygon, its fields exactly; from Main's own account, in pUSD, with no fee, to the Deposit Wallet
  * the browser derives from Main's address, never the request's word; signed no later than it's asked.
  */
@@ -410,8 +410,8 @@ function lighterTransferRead({ message }: LighterMessageProps) {
 
 /**
  * Lighter: Main's fast withdrawal straight into a venue's deposit address for Main, by Lighter's owner message for the
- * transfer to Lighter's pool that Main's transfer key sends: a venue measured to credit Lighter's pool contract only,
- * Bybit; to the pinned pool account only; from Main's own Lighter account, as the browser read it from Lighter; at least
+ * transfer to Lighter's pool that Main's transfer key sends: a venue that credits Lighter's pool contract only, Bybit
+ * or Binance; to the pinned pool account only; from Main's own Lighter account, as the browser read it from Lighter; at least
  * Lighter's least; and its memo, the address the pool pays, the one the browser took once Main's own signature of it
  * recovered Main, then 12 zero bytes. The request's word for the address is never taken.
  */

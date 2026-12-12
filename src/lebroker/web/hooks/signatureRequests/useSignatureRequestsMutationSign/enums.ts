@@ -1,6 +1,8 @@
 // Why a request wasn't signed, before anything was sent.
 enum SignRequestError {
   SIGNED_OUT = "Sign in before signing a request.",
+  /** The user's accounts list shows no Main, whose signed deposit address the request pays. */
+  NO_MAIN_ACCOUNT = "Your Main account couldn't be read just now: nothing was signed. Try again in a moment.",
   NOT_CONNECTED = "Your wallet isn't connected to this page: unlock it or connect it, then try again.",
   DECLINED = "You declined the signature in your wallet: nothing was sent.",
   /** The typed data names another chain than its allowlist's: the wallet is never switched to it. */

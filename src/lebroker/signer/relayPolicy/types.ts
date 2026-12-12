@@ -1,18 +1,18 @@
 import type { BridgeExpectation, Typed } from "@lamarge/sdk/protocol"
 import type { Hex } from "viem"
-import type { ProvenBybitDeposit } from "../lamargePolicy/types"
+import type { ProvenVenueDeposit } from "../lamargePolicy/types"
 import type { ContractCallRequest, RelayBridge, TypedDataRequest, SignRequest } from "../types"
 import type { SourceDex } from "./enums"
 import type orders from "./fixtures/relay-orders.json"
 
 /**
- * A request's bridge; the address paying it, the key's own; the Bybit deposit address Main signed for the payer's
+ * A request's bridge; the address paying it, the key's own; a Bybit or Binance deposit address Main signed for the payer's
  * account and its chain, once proven, none otherwise; and the time, in milliseconds since 1970.
  */
 type CheckBridgeProps = {
   bridge: RelayBridge | undefined
   payer: string
-  bybitDeposit: ProvenBybitDeposit | undefined
+  venueDeposit: ProvenVenueDeposit | undefined
   now: number
 } & LighterOwnersProps
 
@@ -26,13 +26,13 @@ type LighterOwnersProps = { lighterOwners?: ReadonlyMap<number, string> | undefi
 type CheckedBridge = { orderId: Hex; expect: BridgeExpectation }
 
 /**
- * A move's terms, the address paying them, the Bybit deposit address Main signed for its account, once proven, and
+ * A move's terms, the address paying them, a Bybit or Binance deposit address Main signed for its account, once proven, and
  * Relay's order, whose refunds a Bybit delivery must not pay there.
  */
 type BridgeRecipientProps = {
   terms: RelayBridge["terms"]
   payer: string
-  bybitDeposit: ProvenBybitDeposit | undefined
+  venueDeposit: ProvenVenueDeposit | undefined
   order: unknown
 } & LighterOwnersProps
 
@@ -56,7 +56,7 @@ type BridgeCeilingProps = { from: BridgeExpectation["from"] }
 type RelayTypedProps = {
   request: TypedDataRequest
   payer: string
-  bybitDeposit: ProvenBybitDeposit | undefined
+  venueDeposit: ProvenVenueDeposit | undefined
   now: number
 } & LighterOwnersProps
 
@@ -64,7 +64,7 @@ type RelayTypedProps = {
 type RelayCallProps = {
   request: Pick<ContractCallRequest, "chainId" | "to" | "data" | "bridge">
   payer: string
-  bybitDeposit: ProvenBybitDeposit | undefined
+  venueDeposit: ProvenVenueDeposit | undefined
   now: number
 } & LighterOwnersProps
 
@@ -81,13 +81,13 @@ type ExpectedTypedProps = { checked: CheckedBridge; payer: string; nonce: bigint
 
 /**
  * A bridge's typed data Main's wallet is asked, as the service sent it beside the request; Main's address, the payer;
- * the Bybit deposit address Main signed, as its wallet recovered it, none otherwise; and the time, in ms since 1970.
+ * a Bybit or Binance deposit address Main signed, as its wallet recovered it, none otherwise; and the time, in ms since 1970.
  */
 type MainRelayTypedProps = {
   typedData: object
   bridge: unknown
   payer: string
-  bybitDeposit: ProvenBybitDeposit | undefined
+  venueDeposit: ProvenVenueDeposit | undefined
   now: number
 } & LighterOwnersProps
 
@@ -96,7 +96,7 @@ type MainRelayCallProps = {
   transaction: { chainId: number; to: Hex; data: Hex }
   bridge: unknown
   payer: string
-  bybitDeposit: ProvenBybitDeposit | undefined
+  venueDeposit: ProvenVenueDeposit | undefined
   now: number
 } & LighterOwnersProps
 
@@ -104,7 +104,7 @@ type TypedProps = { typed: object; bridge: RelayBridge }
 
 type CallProps = { to: string; data: string; bridge: RelayBridge }
 
-type CheckProps = { request: SignRequest; bybitDeposit?: ProvenBybitDeposit }
+type CheckProps = { request: SignRequest; venueDeposit?: ProvenVenueDeposit }
 
 type HypercoreBridgeProps = {
   recipient?: string

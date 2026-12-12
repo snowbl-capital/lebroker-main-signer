@@ -82,9 +82,13 @@ enum ApiPath {
   BYBIT_KEY = "/v1/bybit-key",
   BYBIT_KEY_VERIFY = "/v1/bybit-key/verify",
   BYBIT_DEPOSIT_ADDRESS = "/v1/bybit-key/deposit-address",
-  /** The account's Binance key, made by the signer as Bybit's is: read, made (`POST`), `/verify` once its API key is pasted. */
+  /**
+   * The account's Binance key, made by the signer as Bybit's is: read, made (`POST`), `/verify` once its API key is
+   * pasted, and `/deposit-address`, Main's signature of the account's USDC deposit address on Binance, as Bybit's.
+   */
   BINANCE_KEY = "/v1/binance-key",
   BINANCE_KEY_VERIFY = "/v1/binance-key/verify",
+  BINANCE_DEPOSIT_ADDRESS = "/v1/binance-key/deposit-address",
   /** Main's approval of lebroker's builder on its venues where only its own key approves it: read, and answered. */
   OWNER_BUILDERS = "/v1/owner-builders",
   /** Moves of funds between the user's accounts and venues: confirmed here, `/<id>` followed. */

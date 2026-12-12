@@ -192,7 +192,7 @@ function deliveryVenue({ paid }: DeliveryVenueProps): string {
  * A take held to LaMarge's attestation of it, where the signing side verified one: a take's own, never a setup step's,
  * from the venue Main pays on, each delivery into the venue and to the recipient LaMarge committed to. Inside Aster or
  * Lighter, where the payment goes to the maker, the attestation alone says where the take delivers. LaMarge's word
- * never widens what the rules allow: they still hold the recipient to Main, or to the Bybit deposit address Main signed.
+ * never widens what the rules allow: they still hold the recipient to Main, or to the deposit address Main signed.
  */
 function checkAttested({ attested, from, deliveries }: AttestedDeliveryProps): void {
   if (attested === undefined) {
@@ -251,9 +251,9 @@ function units({ value, venue }: UnitsProps): string {
 
 /**
  * Whether a take's payment delivers straight to Main's deposit address on a venue LaMarge reaches only on chain
- * (`TAKE_DEPOSIT_VENUES`), as Bybit's: the request names that venue, and the recipient is the address the signing side
- * read itself for Main just now, Bybit's the one Main signed, its `MainBybitDepositAddress` recovered to Main in the
- * browser, as for Hyperliquid's withdrawal straight into Bybit. The request's word alone is never taken. A take's wallet
+ * (`TAKE_DEPOSIT_VENUES`), Bybit's and Binance's: the request names that venue, and the recipient is the address the
+ * signing side read itself for Main just now, the one Main signed there, its signature under that venue's type recovered
+ * to Main in the browser, as for Hyperliquid's withdrawal straight into the venue. The request's word alone is never taken. A take's wallet
  * delivery names its recipient in each payment's `receiveRecipient`, which LaMarge's SDK holds to the take's own
  * (`checkTakeIntent`); a take paid inside Aster or Lighter has no such payment, and delivers to Main alone.
  */
@@ -599,12 +599,12 @@ function sdkTypes({ typedData, names }: SdkTypesProps): Typed["types"] {
 }
 
 /**
- * Whom a take paid inside Aster or Lighter delivers to: Main itself, or Main's own Bybit deposit address, the one Main
- * signed and the browser recovered to Main (`provenDeposit`), for a move into Bybit, as LaMarge's signers all hold it
+ * Whom a take paid inside Aster or Lighter delivers to: Main itself, or Main's own Bybit or Binance deposit address, the
+ * one Main signed and the browser recovered to Main (`provenDeposit`), for a move into that venue, as LaMarge's signers all hold it
  * (`venueTakeRecipient`). Any other is refused: the request's word alone never names it.
  */
 function venueTake({ take, user, depositAddress }: VenueTakeProps): string {
-  const recipient = venueTakeRecipient({ take, payer: user.address, bybitDeposit: provenDeposit({ depositAddress }) })
+  const recipient = venueTakeRecipient({ take, payer: user.address, venueDeposit: provenDeposit({ depositAddress }) })
   return recipient ?? refuse({ refusal: SignableRefusal.NOT_TAKE_RECIPIENT })
 }
 

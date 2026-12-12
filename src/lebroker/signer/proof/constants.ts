@@ -35,7 +35,29 @@ const MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES = {
   ],
 } as const
 
+/**
+ * Main's word for an account's USDC deposit address on Binance, as its Bybit one's: a type of its own, so that no
+ * address Main signed as its account's on one venue passes for its account's on the other.
+ */
+const MAIN_BINANCE_DEPOSIT_ADDRESS_PROOF_TYPES = {
+  MainBinanceDepositAddress: [
+    { name: "owner", type: "string" },
+    { name: "account", type: "string" },
+    { name: "main", type: "address" },
+    { name: "depositAddress", type: "address" },
+    { name: "chainId", type: "uint256" },
+    { name: "nonce", type: "uint256" },
+    { name: "deadline", type: "uint256" },
+  ],
+} as const
+
 /** A proof lasts at most a day: it is signed right before the key is created. */
 const MAX_PROOF_LIFETIME_MS = DAY_MS
 
-export { MAIN_LIGHTER_ACCOUNT_PROOF_TYPES, MAX_PROOF_LIFETIME_MS, SUB_ACCOUNT_PROOF_DOMAIN, MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES }
+export {
+  MAIN_BINANCE_DEPOSIT_ADDRESS_PROOF_TYPES,
+  MAIN_LIGHTER_ACCOUNT_PROOF_TYPES,
+  MAX_PROOF_LIFETIME_MS,
+  SUB_ACCOUNT_PROOF_DOMAIN,
+  MAIN_BYBIT_DEPOSIT_ADDRESS_PROOF_TYPES,
+}

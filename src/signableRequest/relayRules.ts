@@ -24,8 +24,8 @@ function relaySummary({ bridge, action, chainId }: RelaySummaryProps): SignSumma
 
 /**
  * A LaMarge move's Relay bridge from Main's HyperCore account: its nonce mapping or its `SendAsset`, held to the very
- * checks the signer holds a sub-account's key to, Main the payer. Delivered to Main, to the Bybit deposit address Main
- * signed, or to a Lighter account Lighter itself reported Main owns, alone; Relay's order matching the move, signed
+ * checks the signer holds a sub-account's key to, Main the payer. Delivered to Main, to a Bybit or Binance deposit
+ * address Main signed, or to a Lighter account Lighter itself reported Main owns, alone; Relay's order matching the move, signed
  * exactly as LaMarge's SDK rebuilds it.
  */
 function relayTypedRule({ typedData, bridge, user, depositAddress, lighterAccounts, now }: RelayTypedRuleProps): SignSummary {
@@ -33,7 +33,7 @@ function relayTypedRule({ typedData, bridge, user, depositAddress, lighterAccoun
     typedData,
     bridge,
     payer: user.address,
-    bybitDeposit: provenDeposit({ depositAddress }),
+    venueDeposit: provenDeposit({ depositAddress }),
     lighterOwners: lighterAccounts,
     now,
   })
@@ -51,7 +51,7 @@ function relayCallRule({ transaction, bridge, user, depositAddress, lighterAccou
     transaction,
     bridge,
     payer: user.address,
-    bybitDeposit: provenDeposit({ depositAddress }),
+    venueDeposit: provenDeposit({ depositAddress }),
     lighterOwners: lighterAccounts,
     now,
   })
