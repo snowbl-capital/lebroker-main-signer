@@ -36,6 +36,7 @@ enum SignableRefusal {
   DEPOSIT_VENUE = "This withdrawal pays a venue leneutre never opens Main's account on with a withdrawal.",
   DEPOSIT_TOO_SMALL = "This withdrawal is less than the venue opens an account from once Hyperliquid's fee is out.",
   DEPOSIT_UNREAD = "The venue's deposit address for your Main couldn't be read just now: nothing was signed.",
+  DEPOSIT_CHAIN = "Main signed the venue's deposit address on another chain than this payment reaches it on.",
   /** A LaMarge move's Relay bridge, held to the same checks the signer holds a sub-account's to. */
   RELAY_BRIDGE = "This bridge isn't part of a LaMarge move paying you, your own Lighter account or a Bybit or Binance deposit address your Main signed, or Relay's order doesn't match it: nothing was signed.",
   NOT_DEPOSIT_ADDRESS = "This withdrawal pays an address that isn't the venue's deposit address for your Main.",

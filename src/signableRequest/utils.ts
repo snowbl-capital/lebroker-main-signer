@@ -3,7 +3,7 @@ import { AccountKind, AccountState } from "../lebroker/accounts/model"
 import { EIP712_DOMAIN } from "../lebroker/accounts/model"
 import { depositProofVenue } from "../lebroker/web/helpers/depositProofVenue/depositProofVenue"
 import type { ProvenVenueDeposit } from "../lebroker/signer/model"
-import { ChainId, shortAddress } from "../lebroker/core/model"
+import { shortAddress } from "../lebroker/core/model"
 import { getAddress } from "viem"
 import { formatDate } from "../helpers/formatDate/formatDate"
 import { sameAddress } from "../lebroker/web/helpers/sameAddress/sameAddress"
@@ -220,15 +220,15 @@ function ruleAccounts({ accounts, shared = [] }: RuleAccountsProps): SignableAcc
 
 /**
  * Main's deposit address on a venue whose address Main signs, Bybit or Binance, with that venue, as the browser recovered
- * Main's own signature of it under the venue's type on Arbitrum, the chain Main signs it for: what a bridge into that
- * venue may pay, and only into it. None for any other venue, or where nothing was read.
+ * Main's own signature of it under the venue's type, on the chain Main signed it for: what a bridge into that venue may
+ * pay, on that chain, and only into it. None for any other venue, or where nothing was read.
  */
 function provenDeposit({ depositAddress }: ProvenDepositProps): ProvenVenueDeposit | undefined {
   const venue = depositAddress === undefined ? undefined : depositProofVenue({ venue: depositAddress.venue })
   if (depositAddress === undefined || venue === undefined) {
     return undefined
   }
-  return { venue, address: getAddress(depositAddress.address), chainId: ChainId.ARBITRUM }
+  return { venue, address: getAddress(depositAddress.address), chainId: depositAddress.chainId }
 }
 
 /** An account funds go to, by its name and short address. */

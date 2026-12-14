@@ -3,7 +3,7 @@ import { bridgeAuthorization, bridgeSendAsset, relayOrderId } from "@lamarge/sdk
 import { isHex, type Hex } from "viem"
 import { SignatureRequestKind, SignaturePayloadKind } from "../lebroker/accounts/model"
 import { SourceDex } from "../lebroker/signer/relayPolicy/relayPolicy"
-import { VenueId } from "../lebroker/core/model"
+import { ChainId, VenueId } from "../lebroker/core/model"
 import { LIGHTER_ACCOUNT, lighterBridge } from "../lebroker/signer/relayPolicy/fixtures/lighterBridge"
 import orders from "../lebroker/signer/relayPolicy/fixtures/relay-orders.json"
 import { RelayAction, SignableRefusal } from "./enums"
@@ -63,15 +63,18 @@ function walletBridge() {
   }
 }
 
-/** Main's wallet asked a bridge's typed data for a LaMarge move, Main's Bybit deposit address read when given. */
-function typedAsk({ typedData, bridge, deposit }: TypedAskProps): SignableRequestProps {
+/**
+ * Main's wallet asked a bridge's typed data for a LaMarge move, Main's Bybit deposit address read when given, on the
+ * chain Main signed it for (`depositChainId`, Arbitrum unless said).
+ */
+function typedAsk({ typedData, bridge, deposit, depositChainId = ChainId.ARBITRUM }: TypedAskProps): SignableRequestProps {
   const props = requestOf({
     kind: SignatureRequestKind.LAMARGE_MOVE,
     venue: VenueId.HYPERLIQUID,
     typedData,
     askedAt: NOW,
     now: NOW,
-    ...(deposit === undefined ? {} : { depositAddress: { venue: VenueId.BYBIT, address: deposit } }),
+    ...(deposit === undefined ? {} : { depositAddress: { venue: VenueId.BYBIT, address: deposit, chainId: depositChainId } }),
   })
   const payload = props.request.payload
   if (payload.kind !== SignaturePayloadKind.TYPED_DATA) {
@@ -129,6 +132,10 @@ describe("Main's HyperCore bridge of a LaMarge move", () => {
     expect(refusalOf(typedAsk({ typedData: send, bridge: bybit }))).toBe(SignableRefusal.RELAY_BRIDGE)
     expect(refusalOf(typedAsk({ typedData: send, bridge: bybit, deposit: BYBIT_DEPOSIT }))).toBeNull()
     expect(refusalOf(typedAsk({ typedData: send, bridge: bybit, deposit: STRANGER }))).toBe(SignableRefusal.RELAY_BRIDGE)
+    // The same address, read as signed on another chain than the bridge pays it on: refused.
+    expect(refusalOf(typedAsk({ typedData: send, bridge: bybit, deposit: BYBIT_DEPOSIT, depositChainId: ChainId.BSC }))).toBe(
+      SignableRefusal.RELAY_BRIDGE,
+    )
   })
 })
 

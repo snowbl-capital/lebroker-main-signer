@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { VenueId } from "../../../core/model"
+import { ChainId, VenueId } from "../../../core/model"
 import {
   DepositProofVenue,
   MAIN_BINANCE_DEPOSIT_ADDRESS_PROOF_TYPES,
@@ -10,7 +10,7 @@ import { getAddress } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { VenueDepositState } from "../../hooks/venueDeposit/useVenueDepositQuery/enums"
 import { VenueDepositAddressError } from "./enums"
-import { venueDepositAddress } from "./venueDepositAddress"
+import { readVenueDeposit, venueDepositAddress } from "./venueDepositAddress"
 import type { AnsweringProps, DepositBodyProps } from "./types"
 
 const MAIN = "0x1111111111111111111111111111111111111111"
@@ -20,15 +20,16 @@ const DEPOSIT = getAddress("0x52c336060d171d2f27baa3d1d3b156fb4a79289c")
 
 /**
  * The executor's answer for Main's deposit address on `venue`: `signer`'s signature of `DEPOSIT` for `main`, under that
- * venue's own type.
+ * venue's own type, on the chain the venue credits (Binance's BSC, Bybit's Arbitrum) unless `chainId` says another.
  */
-async function depositBody({ venue, main, signer = main, state = VenueDepositState.SIGNED }: DepositBodyProps) {
+async function depositBody({ venue, main, signer = main, state = VenueDepositState.SIGNED, chainId }: DepositBodyProps) {
+  const on = chainId ?? (venue === DepositProofVenue.BINANCE ? ChainId.BSC : ChainId.ARBITRUM)
   const message = {
     owner: "owner-1",
     account: "main-1",
     main: main.address,
     depositAddress: DEPOSIT,
-    chainId: 42161n,
+    chainId: BigInt(on),
     nonce: 7n,
     deadline: 1n,
   }
@@ -48,9 +49,9 @@ async function depositBody({ venue, main, signer = main, state = VenueDepositSta
   return {
     deposit: {
       state,
-      chainId: 42161,
+      chainId: on,
       read: DEPOSIT,
-      signed: { ...message, chainId: 42161, nonce: "7", deadline: "1", signature, signedAt: "2026-11-08T00:00:00.000Z" },
+      signed: { ...message, chainId: on, nonce: "7", deadline: "1", signature, signedAt: "2026-11-08T00:00:00.000Z" },
     },
   }
 }
@@ -122,10 +123,21 @@ describe("venueDepositAddress", () => {
   test("takes Main's Binance deposit address only under Binance's own type, from Binance's read, and never a Bybit signature", async () => {
     const main = privateKeyToAccount(generatePrivateKey())
     const fetched = answering({ body: await depositBody({ venue: DepositProofVenue.BINANCE, main }) })
+    // Read on BSC, the chain Main signed it for, the one Binance credits: the signing side pays it there alone.
+    expect(await readVenueDeposit({ venue: VenueId.BINANCE, address: main.address, owner: OWNER })).toEqual({
+      address: DEPOSIT,
+      chainId: ChainId.BSC,
+    })
+    answering({ body: await depositBody({ venue: DepositProofVenue.BINANCE, main }) })
     expect(await venueDepositAddress({ venue: VenueId.BINANCE, address: main.address, owner: OWNER })).toBe(DEPOSIT)
     expect(new URL(String(fetched.mock.calls[0]?.[0]), "http://localhost").pathname).toEndWith("/v1/binance-key/deposit-address")
     // Main's signature of the same address for Bybit, answered for Binance: it binds Bybit's address alone.
     answering({ body: await depositBody({ venue: DepositProofVenue.BYBIT, main }) })
+    await expect(venueDepositAddress({ venue: VenueId.BINANCE, address: main.address, owner: OWNER })).rejects.toThrow(
+      VenueDepositAddressError.BINANCE_NOT_MAIN,
+    )
+    // Signed on Arbitrum, where Binance no longer takes deposits: never paid.
+    answering({ body: await depositBody({ venue: DepositProofVenue.BINANCE, main, chainId: ChainId.ARBITRUM }) })
     await expect(venueDepositAddress({ venue: VenueId.BINANCE, address: main.address, owner: OWNER })).rejects.toThrow(
       VenueDepositAddressError.BINANCE_NOT_MAIN,
     )

@@ -9,7 +9,7 @@ import { bridgeLighterAccount } from "../../../../signer/relayPolicy/relayPolicy
 import { lighterAccountAddresses } from "../../../helpers/lighterAccountAddresses/lighterAccountAddresses"
 import { LAMARGE_DEPLOYMENTS, POLYMARKET_PERPS_WITHDRAW_TYPE } from "../../../../../signableRequest/constants"
 import type { ReadDepositAddress } from "../../../../../signableRequest/types"
-import { venueDepositAddress } from "../../../helpers/venueDepositAddress/venueDepositAddress"
+import { readVenueDeposit } from "../../../helpers/venueDepositAddress/venueDepositAddress"
 import type { DepositOwner } from "../../../helpers/venueDepositAddress/types"
 import { depositProofVenue } from "../../../helpers/depositProofVenue/depositProofVenue"
 import { ATTESTED_TAKE_ACTIONS } from "./constants"
@@ -40,18 +40,18 @@ async function depositAddressOf({ request, address, userId }: DepositAddressOfPr
     throw new Error(SignRequestError.NOT_CONNECTED)
   }
   const owner = depositProofVenue({ venue }) === undefined ? undefined : await depositOwnerOf({ userId })
-  const deposit = await venueDepositAddress({ venue, address, ...(owner === undefined ? {} : { owner }) })
+  const deposit = await readVenueDeposit({ venue, address, ...(owner === undefined ? {} : { owner }) })
   if (request.venue !== VenueId.POLYMARKET_PERPS) {
-    return { venue, address: deposit }
+    return { venue, address: deposit.address, chainId: deposit.chainId }
   }
   // Paid through Polymarket's bridge: the address it pays the deposit address from, asked by the browser itself.
   const payTo = await polymarketBridgeAddress({
     main: address,
-    recipient: deposit,
+    recipient: deposit.address,
     chainId: ChainId.ARBITRUM,
     token: ARBITRUM_USDC.address,
   })
-  return { venue, address: deposit, payTo }
+  return { venue, address: deposit.address, chainId: deposit.chainId, payTo }
 }
 
 /** The session user and Main's own account, which Main's signature of a venue's deposit address must name. */

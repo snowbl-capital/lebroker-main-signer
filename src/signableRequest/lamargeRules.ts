@@ -264,7 +264,8 @@ function deliversToSignedDeposit({ paid, depositVenue, depositAddress }: SignedD
   if (depositAddress === undefined || depositAddress.venue !== depositVenue) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_UNREAD })
   }
-  return isAddress({ address: paid.receiveRecipient, other: depositAddress.address })
+  const on = laMargeCheck({ check: () => Number(uint(paid.receiveChainId)) })
+  return on === depositAddress.chainId && isAddress({ address: paid.receiveRecipient, other: depositAddress.address })
 }
 
 /**

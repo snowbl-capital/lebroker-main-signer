@@ -20,7 +20,7 @@ export {
 } from "./proof/constants"
 // The venue each deposit proof names, and what Main signs for one, under that venue's own type: the page recovers Main's
 // signature of a deposit address exactly as the signer does.
-export { DEPOSIT_PROOF_VENUE_IDS } from "./constants"
+export { DEPOSIT_PROOF_CHAINS, DEPOSIT_PROOF_VENUE_IDS } from "./constants"
 export { depositProofDigest } from "./proof/proof"
 export type { ProvenVenueDeposit } from "./lamargePolicy/types"
 export type { VenueDepositProof } from "./proof/types"
