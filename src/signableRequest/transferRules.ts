@@ -1,6 +1,6 @@
 import { COLLATERAL_ROUTE, USDC_ASSET, fromHex, transferMessage } from "@lamarge/sdk/protocol"
 import { isLighterKeyIndex } from "../lebroker/accounts/model"
-import { Network, shortAddress } from "../lebroker/core/model"
+import { ChainId, Network, shortAddress } from "../lebroker/core/model"
 import {
   ASTER_ARBITRUM_WITHDRAWAL,
   ASTER_MARGIN_ASSET,
@@ -179,6 +179,10 @@ function hyperliquidDepositWithdrawal({ typedData, ...props }: DepositWithdrawal
   if (read === undefined || read.venue !== props.depositVenue) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_UNREAD })
   }
+  // Hyperliquid's bridge pays on Arbitrum alone.
+  if (read.chainId !== ChainId.ARBITRUM) {
+    refuse({ refusal: SignableRefusal.DEPOSIT_CHAIN })
+  }
   if (!isAddress({ address: typedData.message.destination, other: read.address })) {
     refuse({ refusal: SignableRefusal.NOT_DEPOSIT_ADDRESS })
   }
@@ -233,6 +237,9 @@ function hyperliquidCctpDeposit({ depositVenue, ...props }: DepositWithdrawalRul
   const read = props.depositAddress
   if (read === undefined || read.venue !== depositVenue) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_UNREAD })
+  }
+  if (read.chainId !== CCTP_DEPOSIT_CHAIN_ID) {
+    refuse({ refusal: SignableRefusal.DEPOSIT_CHAIN })
   }
   if (!isAddress({ address: message.destinationRecipient, other: read.address })) {
     refuse({ refusal: SignableRefusal.NOT_DEPOSIT_ADDRESS })
@@ -301,6 +308,10 @@ function polymarketBridgeDeposit({ typedData, user, depositVenue, depositAddress
   }
   if (depositAddress === undefined || depositAddress.venue !== depositVenue || depositAddress.payTo === undefined) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_UNREAD })
+  }
+  // The bridge is asked to pay on Arbitrum alone.
+  if (depositAddress.chainId !== ChainId.ARBITRUM) {
+    refuse({ refusal: SignableRefusal.DEPOSIT_CHAIN })
   }
   if (!isAddress({ address: to, other: depositAddress.payTo })) {
     refuse({ refusal: SignableRefusal.NOT_BRIDGE_ADDRESS })
@@ -431,6 +442,10 @@ function lighterFastWithdrawal({ message, user, lighterAccounts, depositVenue, d
   }
   if (depositAddress === undefined || depositAddress.venue !== depositVenue) {
     return refuse({ refusal: SignableRefusal.DEPOSIT_UNREAD })
+  }
+  // Lighter's pool pays a fast withdrawal on Arbitrum alone.
+  if (depositAddress.chainId !== ChainId.ARBITRUM) {
+    refuse({ refusal: SignableRefusal.DEPOSIT_CHAIN })
   }
   if (read.memo !== `${depositAddress.address.slice(2).toLowerCase()}${LIGHTER_FAST_WITHDRAW_MEMO_PADDING}`) {
     refuse({ refusal: SignableRefusal.NOT_DEPOSIT_ADDRESS })

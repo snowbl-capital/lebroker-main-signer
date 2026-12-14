@@ -1,5 +1,5 @@
 import { ChainId, type GatewayToken } from "../../core/model"
-import { ARBITRUM_USDC, BSC_USDC, POLYGON_USDC } from "../constants"
+import { BSC_USDC } from "../constants"
 import { BinanceNetwork } from "./enums"
 
 /**
@@ -13,13 +13,9 @@ const WITHDRAWAL_NETWORKS: ReadonlyMap<ChainId, BinanceNetwork> = new Map([
 ])
 
 /**
- * The USDC Binance credits a deposit in, by the chain it's paid on: Main signs the account's deposit address on one of
- * them, and a payment into it is signed on that chain, in that token, alone.
+ * The USDC Binance credits a deposit in, by the chain it's paid on: BSC alone, credited after one confirmation. Main
+ * signs the account's deposit address there, and a payment into it is signed on that chain, in that token, alone.
  */
-const DEPOSIT_TOKENS: ReadonlyMap<ChainId, GatewayToken> = new Map([
-  [ChainId.ARBITRUM, ARBITRUM_USDC],
-  [ChainId.POLYGON, POLYGON_USDC],
-  [ChainId.BSC, BSC_USDC],
-])
+const DEPOSIT_TOKENS: ReadonlyMap<ChainId, GatewayToken> = new Map([[ChainId.BSC, BSC_USDC]])
 
 export { DEPOSIT_TOKENS, WITHDRAWAL_NETWORKS }

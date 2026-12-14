@@ -1,5 +1,5 @@
 import { ChainId, VenueId } from "../../../core/model"
-import { DEPOSIT_ADDRESS_TIMEOUT_MS, depositProofDigest, LIGHTER_INTENT_PATH } from "../../../signer/model"
+import { DEPOSIT_ADDRESS_TIMEOUT_MS, DEPOSIT_PROOF_CHAINS, depositProofDigest, LIGHTER_INTENT_PATH } from "../../../signer/model"
 import { LIGHTER_API_URL } from "../../../venues/model"
 import { getAddress, isAddress, isAddressEqual, isHex, recoverAddress } from "viem"
 import { VENUE_DEPOSITS } from "../../constants"
@@ -10,17 +10,29 @@ import { venueDepositAnswer } from "../../hooks/venueDeposit/useVenueDepositQuer
 import { DEPOSIT_ADDRESS_ERRORS } from "./constants"
 import { VenueDepositAddressError } from "./enums"
 import { lighterIntent } from "./schema"
-import type { SignedByMainProps, SignedDepositAddressProps, VenueDepositAddressProps } from "./types"
+import type { ReadVenueDeposit, SignedByMainProps, SignedDepositAddressProps, VenueDepositAddressProps } from "./types"
 
 /**
  * Lighter's deposit address for a beneficiary's L1 address, read from Lighter with no key. Direct deposits name a
  * supported network; signing flows keep their Arbitrum default and read the destination independently of the service.
  * Bybit's and Binance's for Main are the one Main signed, each under its venue's own type (`MainBybitDepositAddress`,
- * `MainBinanceDepositAddress`), on Arbitrum only, for `owner`'s Main account: the executor keeps Main's signature, and
- * the browser takes the address only once that signature recovers Main. The executor's word alone never passes. GMX's
- * is the beneficiary's own address on Arbitrum: its account is the wallet itself, and USDC there its margin.
+ * `MainBinanceDepositAddress`), for `owner`'s Main account, on the chain Main signed it for: `chainId` where given, else
+ * any chain its venue credits (`DEPOSIT_PROOF_CHAINS`), Arbitrum for Bybit, BSC for Binance. The executor keeps Main's
+ * signature, and the browser takes the address only once that signature recovers Main. The executor's word alone never
+ * passes. GMX's is the beneficiary's own address on Arbitrum: its account is the wallet itself, and USDC there its margin.
  */
-async function venueDepositAddress({ venue, address, chainId = ChainId.ARBITRUM, owner }: VenueDepositAddressProps): Promise<string> {
+async function venueDepositAddress({ venue, address, chainId, owner }: VenueDepositAddressProps): Promise<string> {
+  const read = await readVenueDeposit({
+    venue,
+    address,
+    ...(chainId === undefined ? {} : { chainId }),
+    ...(owner === undefined ? {} : { owner }),
+  })
+  return read.address
+}
+
+/** A venue's deposit address as `venueDepositAddress` reads it, with the chain it's paid on. */
+async function readVenueDeposit({ venue, address, chainId, owner }: VenueDepositAddressProps): Promise<ReadVenueDeposit> {
   const signedVenue = depositProofVenue({ venue })
   if (signedVenue !== undefined) {
     if (owner === undefined) {
@@ -28,14 +40,15 @@ async function venueDepositAddress({ venue, address, chainId = ChainId.ARBITRUM,
     }
     return await signedDepositAddress({ venue: signedVenue, chainId, main: address, owner })
   }
-  if (venue === VenueId.GMX && chainId === ChainId.ARBITRUM) {
-    return getAddress(address)
+  const on = chainId ?? ChainId.ARBITRUM
+  if (venue === VenueId.GMX && on === ChainId.ARBITRUM) {
+    return { address: getAddress(address), chainId: on }
   }
   if (venue !== VenueId.LIGHTER) {
     throw new Error(VenueDepositAddressError.NONE)
   }
   const query = new URLSearchParams({
-    chain_id: String(chainId),
+    chain_id: String(on),
     from_addr: address,
     amount: "0",
     is_external_deposit: "true",
@@ -53,15 +66,16 @@ async function venueDepositAddress({ venue, address, chainId = ChainId.ARBITRUM,
   if (!parsed.success) {
     throw new Error(VenueDepositAddressError.UNREAD)
   }
-  return parsed.data.intent_address
+  return { address: parsed.data.intent_address, chainId: on }
 }
 
 /**
- * Main's USDC deposit address on a venue whose address Main signs, the one Main signed, on `chainId`: refused unsigned,
+ * Main's USDC deposit address on a venue whose address Main signs, the one Main signed, on `chainId` where given, else on
+ * any chain the venue credits, with that chain: refused unsigned,
  * once the venue shows another, and unless Main's signature of it, under that venue's own type and naming `owner`'s Main
  * account, recovers Main here, whatever the executor says.
  */
-async function signedDepositAddress({ venue, chainId, main, owner }: SignedDepositAddressProps): Promise<string> {
+async function signedDepositAddress({ venue, chainId, main, owner }: SignedDepositAddressProps): Promise<ReadVenueDeposit> {
   const read = await fetchApi({ path: VENUE_DEPOSITS[venue].path, schema: venueDepositAnswer }).catch(() => null)
   if (read === null) {
     throw new Error(VenueDepositAddressError.UNREAD)
@@ -73,10 +87,11 @@ async function signedDepositAddress({ venue, chainId, main, owner }: SignedDepos
   if (read.deposit.state === VenueDepositState.CHANGED) {
     throw new Error(DEPOSIT_ADDRESS_ERRORS[venue].changed)
   }
-  if (signed.chainId !== chainId || !(await signedByMain({ venue, signed, main, owner }))) {
+  const credited = chainId === undefined ? [...DEPOSIT_PROOF_CHAINS[venue]].some(on => on === signed.chainId) : signed.chainId === chainId
+  if (!credited || !(await signedByMain({ venue, signed, main, owner }))) {
     throw new Error(DEPOSIT_ADDRESS_ERRORS[venue].notMain)
   }
-  return getAddress(signed.depositAddress)
+  return { address: getAddress(signed.depositAddress), chainId: signed.chainId }
 }
 
 /**
@@ -108,4 +123,4 @@ async function signedByMain({ venue, signed, main, owner }: SignedByMainProps): 
   return signer !== null && isAddressEqual(signer, main)
 }
 
-export { venueDepositAddress }
+export { readVenueDeposit, venueDepositAddress }

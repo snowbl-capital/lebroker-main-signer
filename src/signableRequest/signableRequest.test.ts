@@ -29,7 +29,7 @@ import {
   type LaMargeSend,
   type LaMargeTake,
 } from "../lebroker/accounts/model"
-import { Network, VenueId, shortAddress } from "../lebroker/core/model"
+import { ChainId, Network, VenueId, shortAddress } from "../lebroker/core/model"
 import { MAIN_LIGHTER_ACCOUNT_PROOF_TYPES, SUB_ACCOUNT_PROOF_DOMAIN, TakeDestination } from "../lebroker/signer/model"
 import {
   ASTER_MESSAGE_TYPES,
@@ -882,7 +882,7 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
   function fast({
     message = fastText(),
     depositVenue = VenueId.BYBIT,
-    depositAddress = { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT },
+    depositAddress = { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT, chainId: ChainId.ARBITRUM },
     from = MAIN,
   }: FastProps = {}) {
     return {
@@ -918,8 +918,17 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
       SignableRefusal.NOT_DEPOSIT_ADDRESS,
     )
     expect(refusalOf(fast({ depositAddress: null }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
-    expect(refusalOf(fast({ depositVenue: VenueId.LIGHTER, depositAddress: { venue: VenueId.LIGHTER, address: BYBIT_DEPOSIT } }))).toBe(
-      SignableRefusal.DEPOSIT_VENUE,
+    expect(
+      refusalOf(
+        fast({
+          depositVenue: VenueId.LIGHTER,
+          depositAddress: { venue: VenueId.LIGHTER, address: BYBIT_DEPOSIT, chainId: ChainId.ARBITRUM },
+        }),
+      ),
+    ).toBe(SignableRefusal.DEPOSIT_VENUE)
+    // Main's address signed on another chain than Arbitrum, where Lighter's pool pays: refused.
+    expect(refusalOf(fast({ depositAddress: { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT, chainId: ChainId.BSC } }))).toBe(
+      SignableRefusal.DEPOSIT_CHAIN,
     )
     expect(refusalOf(fast({ from: STRANGER }))).toBe(SignableRefusal.NOT_FROM_MAIN_LIGHTER)
     expect(refusalOf(fast({ message: fastText({ amount: 3_999_999n }) }))).toBe(SignableRefusal.DEPOSIT_TOO_SMALL)
@@ -927,11 +936,12 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
     expect(refusalOf(fast({ depositVenue: null }))).toBe(SignableRefusal.OPAQUE)
   })
 
-  test("pays Main's Binance by the address Main signed there alone, never by the one it signed on Bybit", () => {
-    const intoBinance = fast({ depositVenue: VenueId.BINANCE, depositAddress: { venue: VenueId.BINANCE, address: BYBIT_DEPOSIT } })
-    const read = signableRequest(intoBinance)
-    expect(read.ok && read.summary.action).toBe(SignSummaryText.LIGHTER_FAST_INTO_BINANCE)
-    expect(refusalOf(fast({ depositVenue: VenueId.BINANCE }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
+  test("never pays Main's Binance, which takes deposits on BSC alone, where Lighter's pool pays none", () => {
+    const intoBinance = fast({
+      depositVenue: VenueId.BINANCE,
+      depositAddress: { venue: VenueId.BINANCE, address: BYBIT_DEPOSIT, chainId: ChainId.BSC },
+    })
+    expect(refusalOf(intoBinance)).toBe(SignableRefusal.DEPOSIT_VENUE)
   })
 })
 
@@ -950,7 +960,7 @@ describe("Main's Polymarket bridge withdrawal straight into its own Bybit, from 
     wallet = WALLET,
     calls = [{ target: PUSD, value: 0n, data: transferData() }],
     deadline = BigInt(ASKED_AT / 1000 + 240),
-    depositAddress = { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT, payTo: PAY_TO },
+    depositAddress = { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT, chainId: ChainId.ARBITRUM, payTo: PAY_TO },
     depositVenue = VenueId.BYBIT,
   }: BatchProps = {}) {
     return requestOf({
@@ -975,7 +985,9 @@ describe("Main's Polymarket bridge withdrawal straight into its own Bybit, from 
     expect(refusalOf(batch({ calls: [{ ...call, value: 1n }] }))).toBe(SignableRefusal.UNKNOWN_SHAPE)
     expect(refusalOf(batch({ calls: [{ ...call, data: transferData({ amount: 1_999_999n }) }] }))).toBe(SignableRefusal.DEPOSIT_TOO_SMALL)
     expect(refusalOf(batch({ deadline: BigInt(ASKED_AT / 1000 + 30 * 24 * 3600) }))).toBe(SignableRefusal.TOO_LONG)
-    expect(refusalOf(batch({ depositAddress: { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT } }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
+    expect(refusalOf(batch({ depositAddress: { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT, chainId: ChainId.ARBITRUM } }))).toBe(
+      SignableRefusal.DEPOSIT_UNREAD,
+    )
     expect(refusalOf(batch({ depositAddress: null }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
     expect(refusalOf(batch({ depositVenue: VenueId.LIGHTER }))).toBe(SignableRefusal.DEPOSIT_VENUE)
   })
@@ -1087,7 +1099,7 @@ describe("a withdrawal", () => {
   describe("Main's Hyperliquid withdrawal straight into its own Lighter, which opens it", () => {
     /** Lighter's intent address for Main, as the browser read it from Lighter itself. */
     const INTENT: Address = "0x7535aA4a9B6EC46E8bA1Fb4E5ca0aD7f0cA28BD0"
-    const READ = { venue: VenueId.LIGHTER, address: INTENT }
+    const READ = { venue: VenueId.LIGHTER, address: INTENT, chainId: ChainId.ARBITRUM }
 
     function intoLighter({
       destination = INTENT,
@@ -1121,13 +1133,20 @@ describe("a withdrawal", () => {
 
     test("refuses the address the request names alone, with none read from Lighter, or one read for another venue", () => {
       expect(refusalOf(intoLighter({ depositAddress: null }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
-      expect(refusalOf(intoLighter({ depositAddress: { venue: VenueId.ASTER, address: INTENT } }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
+      expect(refusalOf(intoLighter({ depositAddress: { venue: VenueId.ASTER, address: INTENT, chainId: ChainId.ARBITRUM } }))).toBe(
+        SignableRefusal.DEPOSIT_UNREAD,
+      )
     })
 
     test("refuses another venue to open, or another venue withdrawing", () => {
-      expect(refusalOf(intoLighter({ depositVenue: VenueId.ASTER, depositAddress: { venue: VenueId.ASTER, address: INTENT } }))).toBe(
-        SignableRefusal.DEPOSIT_VENUE,
-      )
+      expect(
+        refusalOf(
+          intoLighter({
+            depositVenue: VenueId.ASTER,
+            depositAddress: { venue: VenueId.ASTER, address: INTENT, chainId: ChainId.ARBITRUM },
+          }),
+        ),
+      ).toBe(SignableRefusal.DEPOSIT_VENUE)
       expect(refusalOf(intoLighter({ venue: VenueId.ASTER }))).toBe(SignableRefusal.DEPOSIT_VENUE)
     })
 
@@ -1157,7 +1176,7 @@ describe("a withdrawal", () => {
   describe("Main's Hyperliquid send through CCTP straight into its own Bybit, by the deposit address Main signed", () => {
     /** Main's Bybit deposit address on Arbitrum, as the browser took it once Main's signature of it recovered Main. */
     const BYBIT_DEPOSIT: Address = "0x52c336060d171d2f27baa3d1d3b156fb4a79289c"
-    const READ = { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT }
+    const READ = { venue: VenueId.BYBIT, address: BYBIT_DEPOSIT, chainId: ChainId.ARBITRUM }
 
     function intoBybit({
       destination = BYBIT_DEPOSIT,
@@ -1188,14 +1207,20 @@ describe("a withdrawal", () => {
       expect(refusalOf(intoBybit({ destination: STRANGER }))).toBe(SignableRefusal.NOT_DEPOSIT_ADDRESS)
       expect(refusalOf(intoBybit({ destination: MAIN }))).toBe(SignableRefusal.NOT_DEPOSIT_ADDRESS)
       expect(refusalOf(intoBybit({ depositAddress: null }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
-      expect(refusalOf(intoBybit({ depositAddress: { venue: VenueId.LIGHTER, address: BYBIT_DEPOSIT } }))).toBe(
+      expect(refusalOf(intoBybit({ depositAddress: { venue: VenueId.LIGHTER, address: BYBIT_DEPOSIT, chainId: ChainId.ARBITRUM } }))).toBe(
         SignableRefusal.DEPOSIT_UNREAD,
       )
       // Lighter's intent address isn't measured to credit a CCTP mint: no CCTP send goes there.
       expect(
-        refusalOf(intoBybit({ depositVenue: VenueId.LIGHTER, depositAddress: { venue: VenueId.LIGHTER, address: BYBIT_DEPOSIT } })),
+        refusalOf(
+          intoBybit({
+            depositVenue: VenueId.LIGHTER,
+            depositAddress: { venue: VenueId.LIGHTER, address: BYBIT_DEPOSIT, chainId: ChainId.ARBITRUM },
+          }),
+        ),
       ).toBe(SignableRefusal.DEPOSIT_VENUE)
       expect(refusalOf(intoBybit({ domain: 7 }))).toBe(SignableRefusal.UNKNOWN_CHAIN)
+      expect(refusalOf(intoBybit({ depositAddress: { ...READ, chainId: ChainId.BSC } }))).toBe(SignableRefusal.DEPOSIT_CHAIN)
     })
 
     test("refuses less than the least, call data, another gas limit, a perps source or another token", () => {
@@ -1325,17 +1350,17 @@ describe("a LaMarge move", () => {
     const intoBybit = ({
       receiveRecipient = deposit,
       depositVenue = VenueId.BYBIT,
-      depositAddress = { venue: VenueId.BYBIT, address: deposit },
+      depositAddress = { venue: VenueId.BYBIT, address: deposit, chainId: ChainId.ARBITRUM },
     }: {
       receiveRecipient?: string
       depositVenue?: VenueId | null
-      depositAddress?: { venue: VenueId; address: string } | null
+      depositAddress?: { venue: VenueId; address: string; chainId: number } | null
     } = {}) =>
       requestOf({
         kind: SignatureRequestKind.LAMARGE_MOVE,
         // A take whose native USDC is delivered on Arbitrum, its recipient where lamarge#395 asks it named.
         typedData: payTake({
-          payments: [lockPayment({ to: "hyperliquid", receiveEscrow: ESCROW, receiveRecipient, amountOut: "60000000" })],
+          payments: [lockPayment({ to: "gmx", receiveRecipient, amountOut: "60000000" })],
         }),
         depositVenue,
         ...(depositAddress === null ? {} : { depositAddress }),
@@ -1352,16 +1377,25 @@ describe("a LaMarge move", () => {
     // An address the browser didn't read for Main, one read for another venue, or none read.
     expect(refusalOf(intoBybit({ receiveRecipient: STRANGER }))).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
     expect(refusalOf(intoBybit({ depositAddress: null }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
-    expect(refusalOf(intoBybit({ depositAddress: { venue: VenueId.LIGHTER, address: deposit } }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
-    // Only into a venue LaMarge reaches on chain alone: never another venue's deposit address, nor with no venue named.
-    expect(refusalOf(intoBybit({ depositVenue: VenueId.LIGHTER, depositAddress: { venue: VenueId.LIGHTER, address: deposit } }))).toBe(
-      SignableRefusal.NOT_TAKE_RECIPIENT,
+    expect(refusalOf(intoBybit({ depositAddress: { venue: VenueId.LIGHTER, address: deposit, chainId: ChainId.ARBITRUM } }))).toBe(
+      SignableRefusal.DEPOSIT_UNREAD,
     )
-    expect(refusalOf(intoBybit({ depositVenue: null }))).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
-    // Into Binance by the address Main signed there; the one read for Bybit never pays Binance.
+    // Only into a venue LaMarge reaches on chain alone: never another venue's deposit address, nor with no venue named.
     expect(
-      signableRequest(intoBybit({ depositVenue: VenueId.BINANCE, depositAddress: { venue: VenueId.BINANCE, address: deposit } })).ok,
-    ).toBe(true)
+      refusalOf(
+        intoBybit({
+          depositVenue: VenueId.LIGHTER,
+          depositAddress: { venue: VenueId.LIGHTER, address: deposit, chainId: ChainId.ARBITRUM },
+        }),
+      ),
+    ).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
+    expect(refusalOf(intoBybit({ depositVenue: null }))).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
+    // Never into Binance on Arbitrum: Main signed its address on BSC, where no take delivers.
+    expect(
+      refusalOf(
+        intoBybit({ depositVenue: VenueId.BINANCE, depositAddress: { venue: VenueId.BINANCE, address: deposit, chainId: ChainId.BSC } }),
+      ),
+    ).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
     expect(refusalOf(intoBybit({ depositVenue: VenueId.BINANCE }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
   })
 
@@ -1529,7 +1563,7 @@ describe("a LaMarge move", () => {
 
   test("pays a take inside Aster delivering into Main's Bybit deposit address, the one Main signed, and says so", () => {
     const deposit = "0x52c336060d171d2f27baa3d1d3b156fb4a79289c"
-    const signed = { venue: VenueId.BYBIT, address: deposit }
+    const signed = { venue: VenueId.BYBIT, address: deposit, chainId: ChainId.ARBITRUM }
     const intoBybit = onArbitrumTo({ take: asterTake(), recipient: deposit })
     const read = signableRequest(asterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT, depositAddress: signed }))
     expect(read.ok && read.summary.lines).toContainEqual({
@@ -1551,17 +1585,19 @@ describe("a LaMarge move", () => {
 
   test("pays a take inside Lighter delivering into Main's Bybit deposit address, the one Main signed, and no other", () => {
     const deposit = "0x52c336060d171d2f27baa3d1d3b156fb4a79289c"
-    const signed = { venue: VenueId.BYBIT, address: deposit }
+    const signed = { venue: VenueId.BYBIT, address: deposit, chainId: ChainId.ARBITRUM }
     const intoBybit = onArbitrumTo({ take: lighterTake(), recipient: deposit })
     expect(signableRequest(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT, depositAddress: signed })).ok).toBe(true)
     expect(refusalOf(lighterTakeRequest({ take: intoBybit }))).toBe(SignableRefusal.NOT_TAKE_RECIPIENT)
-    const other = { venue: VenueId.BYBIT, address: STRANGER }
+    const other = { venue: VenueId.BYBIT, address: STRANGER, chainId: ChainId.ARBITRUM }
     expect(refusalOf(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT, depositAddress: other }))).toBe(
       SignableRefusal.NOT_TAKE_RECIPIENT,
     )
-    // Main's Binance deposit address, as Main signed it, alike.
-    const binance = { venue: VenueId.BINANCE, address: deposit }
-    expect(signableRequest(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BINANCE, depositAddress: binance })).ok).toBe(true)
+    // Main's Binance deposit address on Arbitrum: never, Binance takes deposits on BSC alone.
+    const binance = { venue: VenueId.BINANCE, address: deposit, chainId: ChainId.BSC }
+    expect(refusalOf(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BINANCE, depositAddress: binance }))).toBe(
+      SignableRefusal.NOT_TAKE_RECIPIENT,
+    )
   })
 
   test("pays a take inside Lighter to the maker's account the take names, and says what it signs and who started the move", () => {

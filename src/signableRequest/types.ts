@@ -80,11 +80,12 @@ type SignableRequestProps = {
 }
 
 /**
- * A venue's deposit address for Main's own address, as the signing side read it from the venue. `payTo`: for a
- * withdrawal through Polymarket's bridge, the address the bridge answered the signing side itself, for Main's own Deposit
- * Wallet, as paying that deposit address; absent otherwise.
+ * A venue's deposit address for Main's own address, as the signing side read it from the venue, and the chain, by its
+ * EVM id, a deposit into it is paid on: the one Main signed it for, where Main signs it. `payTo`: for a withdrawal
+ * through Polymarket's bridge, the address the bridge answered the signing side itself, for Main's own Deposit Wallet, as
+ * paying that deposit address; absent otherwise.
  */
-type ReadDepositAddress = { venue: VenueId; address: string; payTo?: string }
+type ReadDepositAddress = { venue: VenueId; address: string; chainId: number; payTo?: string }
 
 type SummaryLine = { label: string; value: string }
 
@@ -366,7 +367,7 @@ type FastTextProps = { to?: number; amount?: bigint; memo?: string }
 type FastProps = {
   message?: string
   depositVenue?: VenueId | null
-  depositAddress?: { venue: VenueId; address: string } | null
+  depositAddress?: ReadDepositAddress | null
   from?: string
 }
 
@@ -376,7 +377,7 @@ type BatchProps = {
   wallet?: Address
   calls?: { target: Address; value: bigint; data: Hex }[]
   deadline?: bigint
-  depositAddress?: { venue: VenueId; address: string; payTo?: string } | null
+  depositAddress?: ReadDepositAddress | null
   depositVenue?: VenueId | null
 }
 
@@ -400,7 +401,7 @@ type IntoLighterProps = {
   /** None, for a plain withdrawal. */
   depositVenue?: VenueId | null
   /** None read, null. */
-  depositAddress?: { venue: VenueId; address: string } | null
+  depositAddress?: ReadDepositAddress | null
 }
 
 type IntoBybitProps = {
@@ -410,7 +411,7 @@ type IntoBybitProps = {
   domain?: number
   depositVenue?: VenueId | null
   /** None read, null. */
-  depositAddress?: { venue: VenueId; address: string } | null
+  depositAddress?: ReadDepositAddress | null
   /** Fields written over the send's message, as a host would change them. */
   message?: Record<string, unknown>
 }
@@ -425,7 +426,7 @@ type AsterSendProps = { to?: string; recipient?: string; id?: string }
 
 type HypercoreBridgeProps = { recipient?: string; order?: unknown }
 
-type TypedAskProps = { typedData: object; bridge: unknown; deposit?: string }
+type TypedAskProps = { typedData: object; bridge: unknown; deposit?: string; depositChainId?: number }
 
 type CallAskProps = { to: `0x${string}`; data: `0x${string}`; bridge: unknown }
 
