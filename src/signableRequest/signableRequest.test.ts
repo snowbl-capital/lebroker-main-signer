@@ -927,11 +927,9 @@ describe("Main's Lighter fast withdrawal straight into its own Bybit, by the dep
     expect(refusalOf(fast({ depositVenue: null }))).toBe(SignableRefusal.OPAQUE)
   })
 
-  test("pays Main's Binance by the address Main signed there alone, never by the one it signed on Bybit", () => {
+  test("never pays Main's Binance, which takes deposits on BSC alone, where Lighter's pool pays none", () => {
     const intoBinance = fast({ depositVenue: VenueId.BINANCE, depositAddress: { venue: VenueId.BINANCE, address: BYBIT_DEPOSIT } })
-    const read = signableRequest(intoBinance)
-    expect(read.ok && read.summary.action).toBe(SignSummaryText.LIGHTER_FAST_INTO_BINANCE)
-    expect(refusalOf(fast({ depositVenue: VenueId.BINANCE }))).toBe(SignableRefusal.DEPOSIT_UNREAD)
+    expect(refusalOf(intoBinance)).toBe(SignableRefusal.DEPOSIT_VENUE)
   })
 })
 
@@ -1559,9 +1557,11 @@ describe("a LaMarge move", () => {
     expect(refusalOf(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BYBIT, depositAddress: other }))).toBe(
       SignableRefusal.NOT_TAKE_RECIPIENT,
     )
-    // Main's Binance deposit address, as Main signed it, alike.
+    // Main's Binance deposit address on Arbitrum: never, Binance takes deposits on BSC alone.
     const binance = { venue: VenueId.BINANCE, address: deposit }
-    expect(signableRequest(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BINANCE, depositAddress: binance })).ok).toBe(true)
+    expect(refusalOf(lighterTakeRequest({ take: intoBybit, depositVenue: VenueId.BINANCE, depositAddress: binance }))).toBe(
+      SignableRefusal.NOT_TAKE_RECIPIENT,
+    )
   })
 
   test("pays a take inside Lighter to the maker's account the take names, and says what it signs and who started the move", () => {

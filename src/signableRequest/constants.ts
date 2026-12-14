@@ -124,12 +124,12 @@ const USDC = "USDC"
 
 /**
  * What Main's withdrawal straight into a venue's deposit address for Main does, by venue: only the venues the
- * signer's least lists (`WITHDRAWAL_DEPOSIT_MIN_USD`) take one.
+ * signer's least lists (`WITHDRAWAL_DEPOSIT_MIN_USD`) and that take a deposit on Arbitrum, where Hyperliquid's bridge
+ * pays, take one. Never Binance, which takes deposits on BSC alone.
  */
 const DEPOSIT_WITHDRAWAL_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = {
   [VenueId.LIGHTER]: SignSummaryText.WITHDRAW_INTO_LIGHTER,
   [VenueId.BYBIT]: SignSummaryText.WITHDRAW_INTO_BYBIT,
-  [VenueId.BINANCE]: SignSummaryText.WITHDRAW_INTO_BINANCE,
 }
 
 /**
@@ -140,11 +140,10 @@ const CCTP_DEPOSIT_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = { [Venue
 
 /**
  * What Main's Lighter fast withdrawal straight into a venue's deposit address does, by venue: Bybit, measured to credit
- * Lighter's pool contract on Arbitrum, and Binance, which credits a contract's transfer there.
+ * Lighter's pool contract on Arbitrum. Never Binance, which takes deposits on BSC alone.
  */
 const LIGHTER_FAST_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = {
   [VenueId.BYBIT]: SignSummaryText.LIGHTER_FAST_INTO_BYBIT,
-  [VenueId.BINANCE]: SignSummaryText.LIGHTER_FAST_INTO_BINANCE,
 }
 
 /** The least a Lighter fast withdrawal takes, in micro-USDC: 4 USDC (Lighter's docs). */
@@ -152,11 +151,10 @@ const LIGHTER_FAST_MIN_UNITS = 4_000_000n
 
 /**
  * What Main's Polymarket bridge withdrawal straight into a venue's deposit address does, by venue: Bybit, measured to
- * credit the bridge's payout, and Binance, which credits a wallet's or a contract's transfer.
+ * credit the bridge's payout. Never Binance, which takes deposits on BSC alone.
  */
 const POLYMARKET_BRIDGE_ACTIONS: Partial<Record<VenueId, SignSummaryText>> = {
   [VenueId.BYBIT]: SignSummaryText.POLYMARKET_BRIDGE_INTO_BYBIT,
-  [VenueId.BINANCE]: SignSummaryText.POLYMARKET_BRIDGE_INTO_BINANCE,
 }
 
 /** The least Polymarket's bridge takes, in pUSD's millionths: 2 dollars. */

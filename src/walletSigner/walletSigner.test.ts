@@ -1123,8 +1123,8 @@ describe("Main's CCTP send from Hyperliquid straight into its own Bybit", () => 
   })
 })
 
-describe("Main's payments straight into its own Binance, by the deposit address Main signed there", () => {
-  test("a Hyperliquid withdrawal is signed to the address read from Binance's own route and recovered under Binance's type", async () => {
+describe("Main's payments straight into its own Binance, which takes deposits on BSC alone: none paid on Arbitrum", () => {
+  test("a Hyperliquid withdrawal into Binance is never signed: Binance takes deposits on BSC alone, Hyperliquid pays on Arbitrum", async () => {
     const ctx = await setUp()
     await venueDeposit({ ctx, venue: DepositProofVenue.BINANCE })
     ctx.api.addRequest({
@@ -1132,12 +1132,8 @@ describe("Main's payments straight into its own Binance, by the deposit address 
       request: withdrawInto({ id: "binance-1", accountId: ctx.mainId, depositVenue: VenueId.BINANCE }),
     })
     await ctx.signer.pass()
-    expect(ctx.api.submissions.map(own => own.requestId)).toEqual(["binance-1"])
-    expect(ctx.api.calls).toContain("GET /api/v1/binance-key/deposit-address")
-    expect(ctx.api.calls).not.toContain("GET /api/v1/bybit-key/deposit-address")
-    expect(ctx.logs.read().find(line => line.event === LogEvent.SIGNED)).toMatchObject({
-      action: SignSummaryText.WITHDRAW_INTO_BINANCE,
-    })
+    expect(ctx.api.submissions).toHaveLength(0)
+    expect(ctx.api.declines).toEqual([{ requestId: "binance-1", reason: SignableRefusal.DEPOSIT_VENUE }])
   })
 
   test("is refused when the address Main signed is Bybit's, or another key signed it, and when none is signed", async () => {
@@ -1166,9 +1162,9 @@ describe("Main's payments straight into its own Binance, by the deposit address 
     await unsigned.signer.pass()
     expect([...ctx.api.submissions, ...stranger.api.submissions, ...unsigned.api.submissions]).toHaveLength(0)
     expect([...ctx.api.declines, ...stranger.api.declines, ...unsigned.api.declines]).toEqual([
-      { requestId: "binance-2", reason: SignableRefusal.DEPOSIT_UNREAD },
-      { requestId: "binance-3", reason: SignableRefusal.DEPOSIT_UNREAD },
-      { requestId: "binance-4", reason: SignableRefusal.DEPOSIT_UNREAD },
+      { requestId: "binance-2", reason: SignableRefusal.DEPOSIT_VENUE },
+      { requestId: "binance-3", reason: SignableRefusal.DEPOSIT_VENUE },
+      { requestId: "binance-4", reason: SignableRefusal.DEPOSIT_VENUE },
     ])
   })
 
@@ -1182,7 +1178,7 @@ describe("Main's payments straight into its own Binance, by the deposit address 
     await ctx.signer.pass()
     expect(ctx.api.submissions).toHaveLength(0)
     expect(ctx.api.calls).toContain("GET /api/v1/accounts")
-    expect(ctx.api.declines).toEqual([{ requestId: "binance-7", reason: SignableRefusal.DEPOSIT_UNREAD }])
+    expect(ctx.api.declines).toEqual([{ requestId: "binance-7", reason: SignableRefusal.DEPOSIT_VENUE }])
   })
 
   test("a CCTP send into Binance is refused: Binance credits no CCTP mint", async () => {

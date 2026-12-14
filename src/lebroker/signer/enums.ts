@@ -98,7 +98,7 @@ enum Refusal {
   KEY_LIMIT = "As many sub-account keys have been made as the signer allows this week.",
   NO_DELEGATED_KEYS = "This signer makes no delegated keys: it holds no key to seal them under.",
   FEE_TOO_HIGH = "This fee is over the signer's cap: the venue's quote and a margin.",
-  FAST_WITHDRAW_NOT_ALLOWED = "A Lighter fast withdrawal is signed only for Main's own key or a sub-account's, to a Bybit or Binance deposit address Main signed for that account on Arbitrum.",
+  FAST_WITHDRAW_NOT_ALLOWED = "A Lighter fast withdrawal is signed only for Main's own key or a sub-account's, to a Bybit deposit address Main signed for that account on Arbitrum.",
   FAST_WITHDRAW_TOO_SMALL = "A sub-account's Lighter fast withdrawal into Bybit or Binance carries 2 USDC at least.",
   LIGHTER_SPOT_ORDER_NOT_ALLOWED = "On a Lighter spot market, an order is signed only as a sale for USDC.",
   DEADLINE_TOO_FAR = "A Lighter auth token lasts 8 hours at most.",
