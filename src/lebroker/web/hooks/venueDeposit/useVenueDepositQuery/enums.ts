@@ -8,6 +8,8 @@ enum VenueDepositState {
   CHANGED = "changed",
   /** The venue's address couldn't be read just now: what Main signed stands. */
   UNREAD = "unread",
+  /** Main signed the address on another chain than the one leneutre now pays the venue on: Main signs it there. */
+  MOVED = "moved",
 }
 
 export { VenueDepositState }
