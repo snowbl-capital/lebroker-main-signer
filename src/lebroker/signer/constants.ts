@@ -1,6 +1,6 @@
-import { ChainId, Network, VenueId } from "../core/model"
-import { WITHDRAWAL_NETWORKS as BINANCE_NETWORKS } from "../venues/binance/constants"
-import { GATEWAY_CHAINS as BYBIT_GATEWAY_CHAINS } from "../venues/bybit/constants"
+import { ChainId, Network, VenueId, type GatewayToken } from "../core/model"
+import { DEPOSIT_TOKENS as BINANCE_DEPOSIT_TOKENS } from "../venues/binance/constants"
+import { DEPOSIT_TOKENS as BYBIT_DEPOSIT_TOKENS } from "../venues/bybit/constants"
 import { DepositProofVenue } from "./enums"
 
 /** lebroker runs on mainnet only: the signer signs for no other network. */
@@ -22,12 +22,27 @@ const DEPOSIT_PROOF_VENUE_IDS: Readonly<Record<DepositProofVenue, VenueId>> = {
 }
 
 /**
- * The chains each venue credits a USDC deposit on: Bybit's gateway chains, Binance's networks. An address Main signed
- * as its account's on a venue is paid on these alone: on another chain the venue credits nothing, and the funds are lost.
+ * The USDC each venue credits a deposit in, by the chain it's paid on. An address Main signed as its account's on a
+ * venue is paid on these chains alone, in that chain's token: on another chain, or in another token, the venue credits
+ * nothing, and the funds are lost.
  */
-const DEPOSIT_PROOF_CHAINS: Readonly<Record<DepositProofVenue, ReadonlySet<ChainId>>> = {
-  [DepositProofVenue.BYBIT]: new Set(BYBIT_GATEWAY_CHAINS.keys()),
-  [DepositProofVenue.BINANCE]: new Set(BINANCE_NETWORKS.keys()),
+const DEPOSIT_PROOF_TOKENS: Readonly<Record<DepositProofVenue, ReadonlyMap<ChainId, GatewayToken>>> = {
+  [DepositProofVenue.BYBIT]: BYBIT_DEPOSIT_TOKENS,
+  [DepositProofVenue.BINANCE]: BINANCE_DEPOSIT_TOKENS,
 }
 
-export { DEPOSIT_PROOF_CHAINS, DEPOSIT_PROOF_VENUE_IDS, MAX_ENDPOINT_LENGTH, MAX_MESSAGE_LENGTH, SIGNED_NETWORK, UNSIGNED_DECIMAL }
+/** The chains each venue credits a USDC deposit on (`DEPOSIT_PROOF_TOKENS`). */
+const DEPOSIT_PROOF_CHAINS: Readonly<Record<DepositProofVenue, ReadonlySet<ChainId>>> = {
+  [DepositProofVenue.BYBIT]: new Set(BYBIT_DEPOSIT_TOKENS.keys()),
+  [DepositProofVenue.BINANCE]: new Set(BINANCE_DEPOSIT_TOKENS.keys()),
+}
+
+export {
+  DEPOSIT_PROOF_CHAINS,
+  DEPOSIT_PROOF_TOKENS,
+  DEPOSIT_PROOF_VENUE_IDS,
+  MAX_ENDPOINT_LENGTH,
+  MAX_MESSAGE_LENGTH,
+  SIGNED_NETWORK,
+  UNSIGNED_DECIMAL,
+}

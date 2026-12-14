@@ -4,7 +4,6 @@ import {
   bridgeExpectation,
   bridgeSendAsset,
   bridgeTransactions,
-  CHAINS,
   checkBridgeNonce,
   checkBridgeOrder,
   record,
@@ -16,7 +15,7 @@ import { digestOf } from "../digest/digest"
 import { Refusal, SignRequestKind } from "../enums"
 import { relayBridge, signRequest } from "../schema"
 import type { PolicyDecision } from "../types"
-import { DEPOSIT_PROOF_CHAINS } from "../constants"
+import { DEPOSIT_PROOF_TOKENS } from "../constants"
 import { LIGHTER_ACCOUNT_INDEX, LIGHTER_RELAY_CHAIN, MAX_BRIDGE_TOKENS } from "./constants"
 import { MoveVenue, RelayPrimaryType, RelaySide, SourceDex } from "./enums"
 import type {
@@ -44,8 +43,8 @@ const RECIPIENT: PolicyDecision = { allowed: false, refusal: Refusal.RELAY_BRIDG
 /**
  * Whom a move the key pays may deliver to: the key's own address, which is its own wallet or, on a venue, its own
  * account there; or a Bybit or Binance deposit address Main signed for its account, as a wallet delivery on the chain
- * Main signed it for, where its venue credits USDC, in that chain's own USDC (the token a LaMarge wallet delivery pays
- * there), as a LaMarge take into it may, with no refund paid to it: the venue would credit neither another token nor a
+ * Main signed it for, in the USDC its venue credits there (`DEPOSIT_PROOF_TOKENS`), as a LaMarge take into it may,
+ * with no refund paid to it: the venue would credit neither another token nor a
  * refund. The bridge names no venue, so the proof's own is the one paid: either is the account's. Or,
  * for a move into Lighter, the payer's own Lighter account, by the index LaMarge names it, as Lighter itself reports its
  * owner to the signing side (`lighterOwners`), with no refund paid to that index but on Lighter itself, where Relay
@@ -65,11 +64,10 @@ function bridgeRecipient({ terms, payer, venueDeposit, order, lighterOwners }: B
   if (venueDeposit === undefined || !same(terms.recipient, venueDeposit.address)) {
     return false
   }
-  const usdc = Object.values(CHAINS).find(chain => chain.id === venueDeposit.chainId)?.walletToken
+  const usdc = DEPOSIT_PROOF_TOKENS[venueDeposit.venue].get(venueDeposit.chainId)?.address
   return (
     terms.to.venue === MoveVenue.WALLET &&
     terms.to.chain_id === venueDeposit.chainId &&
-    DEPOSIT_PROOF_CHAINS[venueDeposit.venue].has(venueDeposit.chainId) &&
     usdc !== undefined &&
     same(terms.to.token, usdc) &&
     !refundsTo({ order, recipient: venueDeposit.address })
