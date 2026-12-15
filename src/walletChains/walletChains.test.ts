@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { keccak256 } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { z } from "zod"
 import { ChainRefusalReason } from "./enums"
@@ -11,10 +12,10 @@ const HASH = `0x${"ab".repeat(32)}` as const
 const rpcCall = z.object({ id: z.number(), method: z.string() })
 
 /**
- * An RPC that answers each call with an error, as one whose node can't be reached, but a transaction's lookup once
- * `knows` says its chain has it; the methods it was called with.
+ * An RPC answering each method with the result `answers` holds for it, null included, and any other with an error, as
+ * one whose node can't be reached; the methods it was called with.
  */
-function failingRpc({ knows }: { knows: () => boolean }) {
+function fakeRpc({ answers }: { answers: Map<string, unknown> }) {
   const methods: string[] = []
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -22,8 +23,8 @@ function failingRpc({ knows }: { knows: () => boolean }) {
     fetch: async request => {
       const call = rpcCall.parse(await request.json())
       methods.push(call.method)
-      if (call.method === "eth_getTransactionByHash" && knows()) {
-        return Response.json({ jsonrpc: "2.0", id: call.id, result: pendingTransaction() })
+      if (answers.has(call.method)) {
+        return Response.json({ jsonrpc: "2.0", id: call.id, result: answers.get(call.method) })
       }
       return Response.json({ jsonrpc: "2.0", id: call.id, error: { code: -32000, message: "The node can't be reached" } })
     },
@@ -69,14 +70,50 @@ describe("Main's wallet on its chains", () => {
   })
 
   test("a transaction its RPC neither takes nor finds rejects, never taken as unsent; one its chain knows already is sent", async () => {
-    let knows = false
-    const rpc = failingRpc({ knows: () => knows })
+    const answers = new Map<string, unknown>()
+    const rpc = fakeRpc({ answers })
     try {
       const chains = createWalletChains({ account: privateKeyToAccount(generatePrivateKey()), rpcUrls: new Map([[42161, rpc.url]]) })
       await expect(chains.broadcast({ chainId: 42161, hash: HASH, raw: "0x02f8" })).rejects.toThrow("The node can't be reached")
       expect(rpc.methods).toEqual(["eth_sendRawTransaction", "eth_getTransactionByHash"])
-      knows = true
+      answers.set("eth_getTransactionByHash", pendingTransaction())
       await chains.broadcast({ chainId: 42161, hash: HASH, raw: "0x02f8" })
+    } finally {
+      await rpc.stop()
+    }
+  })
+
+  test("looks a signed transaction up: the account's nonce first, then its receipt, then the transaction, each read answering", async () => {
+    const account = privateKeyToAccount(generatePrivateKey())
+    const raw = await account.signTransaction({
+      type: "eip1559",
+      chainId: 42161,
+      nonce: 5,
+      to: "0x2222222222222222222222222222222222222222",
+      value: 0n,
+      gas: 21_000n,
+      maxFeePerGas: 1n,
+      maxPriorityFeePerGas: 1n,
+    })
+    const signed = { chainId: 42161, hash: keccak256(raw), raw }
+    const answers = new Map<string, unknown>([
+      ["eth_getTransactionCount", "0x6"],
+      ["eth_getTransactionReceipt", null],
+      ["eth_getTransactionByHash", null],
+    ])
+    const rpc = fakeRpc({ answers })
+    try {
+      const chains = createWalletChains({ account, rpcUrls: new Map([[42161, rpc.url]]) })
+      // Another transaction of the account was mined at its nonce, and its chain knows nothing of it.
+      expect(await chains.lookup(signed)).toEqual({ known: false, nonceUsed: true })
+      expect(rpc.methods).toEqual(["eth_getTransactionCount", "eth_getTransactionReceipt", "eth_getTransactionByHash"])
+      answers.set("eth_getTransactionCount", "0x5")
+      expect(await chains.lookup(signed)).toEqual({ known: false, nonceUsed: false })
+      answers.set("eth_getTransactionByHash", { ...pendingTransaction(), hash: signed.hash })
+      expect(await chains.lookup(signed)).toEqual({ known: true, nonceUsed: false })
+      // A read that fails says nothing.
+      answers.delete("eth_getTransactionByHash")
+      await expect(chains.lookup(signed)).rejects.toThrow("The node can't be reached")
     } finally {
       await rpc.stop()
     }

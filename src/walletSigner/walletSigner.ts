@@ -14,6 +14,7 @@ import type { Signable } from "../signableRequest/types"
 import { signPayload } from "../signPayload/signPayload"
 import { ChainRefusal } from "../walletChains/errors"
 import {
+  DROP_CONFIRM_MS,
   MAX_BLIND_PASSES,
   MAX_SEND_ATTEMPTS,
   POLL_MS,
@@ -26,7 +27,7 @@ import {
   STREAM_RETRY_MAX_MS,
   UNKNOWN_KIND,
 } from "./constants"
-import { FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal } from "./enums"
+import { DropCause, FailedStep, HttpStatus, KeptAnswer, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal } from "./enums"
 import type {
   AfterPassProps,
   CreateWalletSignerProps,
@@ -41,8 +42,8 @@ import type {
   LogUnreadableAccountsProps,
   NoteRateLimitProps,
   OutcomeOfProps,
+  KeptProps,
   PostRefusedProps,
-  SendAgainProps,
   TransactionOfProps,
   WaitsStillProps,
   WalletSigner,
@@ -53,6 +54,7 @@ import {
   createLighterAccountsReader,
   declineWords,
   errorText,
+  keptAnswerOf,
   runtimeTimers,
   statusOf,
   stillWaits,
@@ -98,8 +100,10 @@ function createWalletSigner({
   // Refusals told to lebroker since the stream last opened: told again after, as lebroker keeps them in memory only.
   const declined = new Set<string>()
   const attempts = new Map<string, number>()
-  // Tries of a transaction that failed before its hash went to lebroker, by request: signing it, or sending it.
+  // Tries of a transaction that failed before its hash went to lebroker, by request: signing it until it's kept, then
+  // sending it to its chain, each counted on its own.
   const transactionAttempts = new Map<string, number>()
+  const broadcastAttempts = new Map<string, number>()
   // Reports of a transaction's hash lebroker didn't see on chain yet (`TRANSACTION_UNSEEN`), by request.
   const unseenReports = new Map<string, number>()
   // Transactions this run sent to their chain, by request: each sent once, its hash reported again as often as needed.
@@ -107,6 +111,11 @@ function createWalletSigner({
   // Main's transactions whose receipt was told to the logs, and those its chain reverted, by request: told once.
   const receiptsTold = new Set<string>()
   const reverted = new Set<string>()
+  // Kept transactions whose hash lebroker answered for good, its request settled, gone or another wallet's: never sent
+  // again, by request.
+  const settledKept = new Set<string>()
+  // Kept transactions first read as never to be mined nor sent, the chain not knowing them, by request: since when.
+  const dropSince = new Map<string, number>()
   const readDepositAddress = createDepositAddressReader({
     address: wallet.info.address,
     client,
@@ -369,6 +378,8 @@ function createWalletSigner({
         retryPending = true
         return null
       }
+      // Signed and kept: its sending's failures are counted from none.
+      transactionAttempts.delete(request.id)
     }
     busy.add(kept.chainId)
     if (!broadcast.has(request.id)) {
@@ -377,6 +388,7 @@ function createWalletSigner({
       } catch (error) {
         return await failedTransaction({ id: request.id, error, logged, step: FailedStep.BROADCAST })
       }
+      broadcastAttempts.delete(request.id)
       broadcast.add(request.id)
       log({ event: LogEvent.SENT, wallet: wallet.info, request: logged, fields: { hash: kept.hash, chainId: kept.chainId } })
     }
@@ -385,14 +397,15 @@ function createWalletSigner({
 
   /**
    * A transaction that failed before its hash went to lebroker, signing it or sending it to its chain: tried again on
-   * the next passes, `MAX_SEND_ATTEMPTS` times in all, then the browser's. One never signed is declined as nothing
-   * sent. One signed may have reached its chain all the same, as an RPC may fail once its chain took it: it stays in
-   * the record until its receipt is read, sent again as signed meanwhile (`followSent`), and its decline names its hash,
-   * so lebroker keeps its send this signer's and no window sends a second.
+   * the next passes, `MAX_SEND_ATTEMPTS` times in all for each, then the browser's. One never signed is declined as
+   * nothing sent. One signed may have reached its chain all the same, as an RPC may fail once its chain took it: its
+   * decline names its hash, so lebroker keeps its send this signer's and no window sends a second, and it stays in the
+   * record, followed after (`followSent`).
    */
   async function failedTransaction({ id, error, logged, step }: FailedTransactionProps): Promise<null> {
-    const attempt = (transactionAttempts.get(id) ?? 0) + 1
-    transactionAttempts.set(id, attempt)
+    const tries = step === FailedStep.BROADCAST ? broadcastAttempts : transactionAttempts
+    const attempt = (tries.get(id) ?? 0) + 1
+    tries.set(id, attempt)
     const retry = attempt < MAX_SEND_ATTEMPTS
     const kept = sent.get({ main: wallet.info.address, requestId: id })
     log({
@@ -405,7 +418,7 @@ function createWalletSigner({
       retryPending = true
       return null
     }
-    transactionAttempts.delete(id)
+    tries.delete(id)
     const reason = kept === undefined ? SignerRefusal.TRANSACTION_FAILED : `${SignerRefusal.SENT_UNCONFIRMED} ${kept.hash}`
     await giveUp({ id, reason, logged })
     return null
@@ -441,15 +454,18 @@ function createWalletSigner({
 
   /**
    * Main's transactions this signer sent, followed to their receipt at each pass: a mined one is told to the logs once,
-   * mined or reverted, and dropped from the record once lebroker took its hash or no longer lists its request as
-   * waiting; one not mined that no pass sends, given up on or no longer listed, is sent again as signed, once a run, as
-   * a restart sends it. Never dropped while its chain can't be read, or doesn't know it. The chains where one isn't mined
-   * yet, or can't be read: the next transaction there waits.
+   * mined or reverted. One whose request waits for this signer, not given up on, is its pass's to send and report. Any
+   * other is settled here (`settleUnmined`, `reportMined`), and leaves the record once lebroker took its hash, once
+   * mined or reverted and its hash answered for good, or once it can never be mined, never on a failed read alone.
+   * The chains where one may still be mined, or can't be read: the next transaction there waits.
    */
   async function followSent({ waiting }: FollowSentProps): Promise<Set<number>> {
     const busy = new Set<number>()
     for (const kept of sent.sentOf({ main: wallet.info.address })) {
-      const logged = { id: kept.requestId, kind: SignatureRequestKind.LAMARGE_MOVE, venue: null }
+      const id = kept.requestId
+      const logged = { id, kind: SignatureRequestKind.LAMARGE_MOVE, venue: null }
+      // Its request waits for this signer, not given up on: that request's pass sends it and reports its hash.
+      const ownPass = waiting.has(id) && !gaveUp.has(id)
       let receipt
       try {
         receipt = await chains.receipt({ chainId: kept.chainId, hash: kept.hash })
@@ -464,19 +480,17 @@ function createWalletSigner({
         continue
       }
       if (receipt === null) {
-        busy.add(kept.chainId)
-        // Sending it was given up on, its RPC failing, or its request isn't listed to this signer any more, as one it
-        // declined: no pass sends it, and it may never have reached its chain. The same transaction, its hash named.
-        const unsent = !broadcast.has(kept.requestId) && (gaveUp.has(kept.requestId) || !waiting.has(kept.requestId))
-        if (unsent) {
-          await sendAgain({ kept, logged })
+        const dropped = !ownPass && !done.has(id) && (await settleUnmined({ kept, logged }))
+        if (!dropped) {
+          busy.add(kept.chainId)
         }
         continue
       }
-      if (!receiptsTold.has(kept.requestId)) {
-        receiptsTold.add(kept.requestId)
+      dropSince.delete(id)
+      if (!receiptsTold.has(id)) {
+        receiptsTold.add(id)
         if (receipt.reverted) {
-          reverted.add(kept.requestId)
+          reverted.add(id)
         }
         log({
           event: receipt.reverted ? LogEvent.REVERTED : LogEvent.MINED,
@@ -485,25 +499,133 @@ function createWalletSigner({
           fields: { hash: kept.hash, chainId: kept.chainId },
         })
       }
-      if (done.has(kept.requestId) || !waiting.has(kept.requestId)) {
-        await sent.forget({ main: wallet.info.address, requestId: kept.requestId }).catch((error: unknown) => {
-          log({
-            event: LogEvent.FAILED,
-            wallet: wallet.info,
-            request: logged,
-            fields: { step: FailedStep.RECORD, error: errorText({ error }) },
-          })
-        })
+      if (ownPass) {
+        continue
       }
+      // Mined, its hash goes to lebroker until it answers for good: it's the request's answer, whenever it landed.
+      if (!done.has(id) && !receipt.reverted && !(await reportMined({ kept, logged }))) {
+        continue
+      }
+      await forgetKept({ kept, logged })
     }
     return busy
   }
 
   /**
-   * Sends a kept transaction again, exactly as Main's key signed it, never signed afresh: a chain that has it already
-   * knows it. Failing, it's tried again on a later pass, kept meanwhile.
+   * A kept transaction not mined whose request no pass sends, given up on or no longer listed to this signer: its hash
+   * is reported to lebroker first, until it answers for good. Still waited for and unseen on chain, the same transaction
+   * is sent again as signed, once a run; taken, its request is done; settled, gone or another wallet's, it's never sent
+   * again. True when it left the record (`dropDead`).
    */
-  async function sendAgain({ kept, logged }: SendAgainProps): Promise<void> {
+  async function settleUnmined({ kept, logged }: KeptProps): Promise<boolean> {
+    const id = kept.requestId
+    if (!broadcast.has(id) && !settledKept.has(id)) {
+      const answer = await reportKept({ kept, logged })
+      if (answer === KeptAnswer.TAKEN) {
+        return false
+      }
+      if (answer === KeptAnswer.UNSEEN) {
+        await sendAgain({ kept, logged })
+      }
+      if (answer === KeptAnswer.FINAL) {
+        settledKept.add(id)
+      }
+    }
+    return await dropDead({ kept, logged })
+  }
+
+  /**
+   * Drops from the record a kept transaction that can never be mined, nor sent any more: its chain doesn't know it,
+   * neither its receipt nor the transaction, and another transaction took its nonce or lebroker settled its request.
+   * Read so on two passes `DROP_CONFIRM_MS` apart, every read answering: one that fails keeps it. True once dropped.
+   */
+  async function dropDead({ kept, logged }: KeptProps): Promise<boolean> {
+    const id = kept.requestId
+    let cause: DropCause | null = null
+    try {
+      const lookup = await chains.lookup(kept)
+      if (!lookup.known) {
+        cause = lookup.nonceUsed ? DropCause.NONCE_USED : settledKept.has(id) ? DropCause.SETTLED : null
+      }
+    } catch (error) {
+      log({
+        event: LogEvent.FAILED,
+        wallet: wallet.info,
+        request: logged,
+        fields: { step: FailedStep.LOOKUP, error: errorText({ error }), hash: kept.hash },
+      })
+    }
+    const since = dropSince.get(id)
+    if (cause === null || since === undefined) {
+      if (cause === null) {
+        dropSince.delete(id)
+      } else {
+        dropSince.set(id, now())
+      }
+      return false
+    }
+    if (now() - since < DROP_CONFIRM_MS || !(await forgetKept({ kept, logged }))) {
+      return false
+    }
+    dropSince.delete(id)
+    log({ event: LogEvent.DROPPED, wallet: wallet.info, request: logged, fields: { hash: kept.hash, chainId: kept.chainId, cause } })
+    return true
+  }
+
+  /**
+   * A mined transaction's hash reported to lebroker, whose request no pass reports: given up on, or no longer listed to
+   * this signer. True once lebroker answered for good, taken or not; false while it may yet take it, asked again soon.
+   */
+  async function reportMined({ kept, logged }: KeptProps): Promise<boolean> {
+    const answer = await reportKept({ kept, logged })
+    if (answer === KeptAnswer.UNSEEN || answer === KeptAnswer.LATER) {
+      retryPending = true
+      return false
+    }
+    return true
+  }
+
+  /** Reports a kept transaction's hash as its request's answer, again: what lebroker says of it. */
+  async function reportKept({ kept, logged }: KeptProps): Promise<KeptAnswer> {
+    let error: unknown = null
+    try {
+      await client.sign({ id: kept.requestId, signature: kept.hash })
+    } catch (caught) {
+      noteRateLimit({ error: caught })
+      error = caught
+    }
+    const answer = keptAnswerOf({ error })
+    if (answer === KeptAnswer.TAKEN) {
+      done.add(kept.requestId)
+      forget({ id: kept.requestId })
+      log({
+        event: LogEvent.SIGNED,
+        wallet: wallet.info,
+        request: logged,
+        fields: { action: SignerAction.SENT_BEFORE, chainId: kept.chainId, hash: kept.hash },
+      })
+      return answer
+    }
+    log({
+      event: LogEvent.FAILED,
+      wallet: wallet.info,
+      request: logged,
+      fields: {
+        step: FailedStep.SEND,
+        error: errorText({ error }),
+        status: statusOf({ error }),
+        hash: kept.hash,
+        retry: answer !== KeptAnswer.FINAL,
+      },
+    })
+    return answer
+  }
+
+  /**
+   * Sends a kept transaction again, exactly as Main's key signed it, never signed afresh: a chain that has it already
+   * knows it. Failing, it's kept, and lebroker is asked again on a later pass.
+   */
+  async function sendAgain({ kept, logged }: KeptProps): Promise<void> {
     try {
       await chains.broadcast(kept)
     } catch (error) {
@@ -517,6 +639,22 @@ function createWalletSigner({
     }
     broadcast.add(kept.requestId)
     log({ event: LogEvent.SENT, wallet: wallet.info, request: logged, fields: { hash: kept.hash, chainId: kept.chainId } })
+  }
+
+  /** Drops a transaction from the record; true once done, false when the file couldn't be written (tried again later). */
+  async function forgetKept({ kept, logged }: KeptProps): Promise<boolean> {
+    try {
+      await sent.forget({ main: wallet.info.address, requestId: kept.requestId })
+      return true
+    } catch (error) {
+      log({
+        event: LogEvent.FAILED,
+        wallet: wallet.info,
+        request: logged,
+        fields: { step: FailedStep.RECORD, error: errorText({ error }) },
+      })
+      return false
+    }
   }
 
   /** Gives a request up for good: never signed, declined now and on each stream after. */

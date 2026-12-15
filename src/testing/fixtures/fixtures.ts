@@ -284,7 +284,8 @@ function manualTimers(): ManualTimers {
 
 /**
  * Main's wallet on its chains, for tests: each transaction "signed" as its call's bytes, its hash theirs, and "sent" by
- * being noted, each time it's sent, though its RPC fails; a receipt is none until a test sets it.
+ * being noted, each time it's sent, though its RPC fails; known to its chain once sent or mined; a receipt is none
+ * until a test sets it.
  */
 function fakeChains(): FakeChains {
   const signed: TransactionCall[] = []
@@ -294,6 +295,11 @@ function fakeChains(): FakeChains {
   let receiptOnSign: ReceiptRead | null = null
   let failuresLeft = 0
   let broadcastFailuresLeft = 0
+  let down = false
+  // Transactions its chain took, and those whose nonce another transaction of the wallet took.
+  const taken = new Set<string>()
+  const nonceTaken = new Set<string>()
+  const unreachable = () => Promise.reject(new Error("The RPC didn't answer"))
   return {
     signed,
     broadcasts,
@@ -305,6 +311,12 @@ function fakeChains(): FakeChains {
     },
     failNextBroadcasts: ({ times }) => {
       broadcastFailuresLeft = times
+    },
+    setDown: ({ failing }) => {
+      down = failing
+    },
+    takeNonce: ({ hash }) => {
+      nonceTaken.add(hash)
     },
     setReceipt: ({ hash, receipt }) => {
       receipts.set(hash, receipt)
@@ -328,13 +340,24 @@ function fakeChains(): FakeChains {
     },
     broadcast: ({ hash }) => {
       broadcasts.push(hash)
-      if (broadcastFailuresLeft > 0) {
-        broadcastFailuresLeft -= 1
-        return Promise.reject(new Error("The RPC didn't answer"))
+      if (down || broadcastFailuresLeft > 0) {
+        broadcastFailuresLeft = Math.max(broadcastFailuresLeft - 1, 0)
+        return unreachable()
       }
+      if (nonceTaken.has(hash)) {
+        return Promise.reject(new Error("nonce too low"))
+      }
+      taken.add(hash)
       return Promise.resolve()
     },
-    receipt: ({ hash }) => Promise.resolve(receipts.get(hash) ?? null),
+    receipt: ({ hash }) => (down ? unreachable() : Promise.resolve(receipts.get(hash) ?? null)),
+    lookup: ({ hash }) => {
+      if (down) {
+        return unreachable()
+      }
+      const mined = (receipts.get(hash) ?? null) !== null
+      return Promise.resolve({ known: mined || (taken.has(hash) && !nonceTaken.has(hash)), nonceUsed: mined || nonceTaken.has(hash) })
+    },
   }
 }
 

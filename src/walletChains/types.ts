@@ -1,4 +1,4 @@
-import type { Address, Hex, LocalAccount } from "viem"
+import type { Address, Hex, LocalAccount, PublicClient } from "viem"
 import type { ChainRefusalReason } from "./enums"
 
 type ChainRefusalProps = { reason: ChainRefusalReason; chainId: number }
@@ -15,6 +15,17 @@ type ReceiptProps = { chainId: number; hash: Hex }
 
 /** A mined transaction's outcome, as its receipt says: whether the chain reverted it. */
 type ReceiptRead = { reverted: boolean }
+
+type ReadReceiptProps = { client: PublicClient; hash: Hex }
+
+/** A signed transaction to look up on its chain: its hash, and the transaction as signed, which names its nonce. */
+type LookupProps = BroadcastProps
+
+/**
+ * What a transaction's chain says of it: `known`, whether it knows it, mined or waiting to be; `nonceUsed`, whether a
+ * transaction of the account was mined at its nonce or past it, so it may never be mined unless it was.
+ */
+type TransactionLookup = { known: boolean; nonceUsed: boolean }
 
 type ClientOfProps = { chainId: number }
 
@@ -41,6 +52,11 @@ type WalletChains = {
   broadcast: (props: BroadcastProps) => Promise<void>
   /** A sent transaction's receipt; null while it isn't mined. Rejects when the chain can't be read. */
   receipt: (props: ReceiptProps) => Promise<ReceiptRead | null>
+  /**
+   * A signed transaction as its chain stands: the account's nonce, then its receipt, then the transaction itself, read
+   * in that order. Rejects when any of them can't be read.
+   */
+  lookup: (props: LookupProps) => Promise<TransactionLookup>
 }
 
 export type {
@@ -49,9 +65,12 @@ export type {
   ChainRefusalProps,
   ClientOfProps,
   CreateWalletChainsProps,
+  LookupProps,
+  ReadReceiptProps,
   ReceiptProps,
   ReceiptRead,
   SignedTransaction,
   TransactionCall,
+  TransactionLookup,
   WalletChains,
 }

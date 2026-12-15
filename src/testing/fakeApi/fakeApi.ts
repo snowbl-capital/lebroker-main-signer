@@ -275,8 +275,11 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
           },
         })
       case `${HttpMethod.GET} ${ApiRoute.SIGNATURE_REQUESTS}`: {
+        // A transaction its signer declined is no longer listed to it, open still, its hash still taken from it.
         const open = (requests.get(user.id) ?? []).filter(
-          own => own.state === SignatureRequestState.WAITING || own.state === SignatureRequestState.DEFERRED,
+          own =>
+            (own.state === SignatureRequestState.WAITING || own.state === SignatureRequestState.DEFERRED) &&
+            !(own.payload.kind === SignaturePayloadKind.TRANSACTION && own.signerDeclined !== null),
         )
         return json({
           body: {

@@ -12,6 +12,8 @@ enum FailedStep {
   BROADCAST = "broadcast",
   /** Reading a sent transaction's receipt. */
   RECEIPT = "receipt",
+  /** Reading a kept transaction's nonce and presence on its chain, to tell whether it can still be mined. */
+  LOOKUP = "lookup",
 }
 
 /** What a failed read was reading, as its log line says. */
@@ -79,9 +81,10 @@ enum SignerRefusal {
   TRANSACTION_FAILED = "This signer couldn't send this transaction, so it's yours to send in your wallet: nothing was sent.",
   /**
    * Main's transaction signed, then sent to its chain time and again without its RPC saying it took it or knows it: it
-   * may have reached its chain all the same. Its hash follows, which keeps its send this signer's on lebroker.
+   * may have reached its chain all the same. Its hash follows, which keeps its send this signer's on lebroker: no
+   * window sends it meanwhile, and the signer sends the same one again while lebroker still waits for it.
    */
-  SENT_UNCONFIRMED = "This signer tried to send this transaction, but couldn't tell whether its chain took it: check it on chain before you send another. Hash:",
+  SENT_UNCONFIRMED = "This signer tried to send this transaction, but its RPC didn't say the chain took it. It sends this same one again while the request waits, and no other wallet may send it. Hash:",
   /** lebroker didn't take the hash of a transaction this signer sent: the hash, then lebroker's words, follow. */
   SENT_UNTAKEN = "This signer sent this transaction, but lebroker didn't take its hash: check it on chain before you send another. Hash:",
   /** The chain reverted the transaction this signer sent: nothing moved. Its hash follows. */
@@ -91,7 +94,30 @@ enum SignerRefusal {
 /** What a decline's words gain where they don't name the hash of the transaction this signer signed for the request. */
 enum DeclineNote {
   /** Its hash follows: lebroker keeps its send this signer's while its chain doesn't show it reverted. */
-  SIGNED_TRANSACTION = "This signer signed its transaction and may have sent it: check it on chain before you send another. Hash:",
+  SIGNED_TRANSACTION = "This signer may have sent its transaction for this request, so no other wallet may send one unless it reverts. Hash:",
+}
+
+/**
+ * What lebroker answers a kept transaction's hash reported again, where no pass of a waiting request reports it: given
+ * up on, or no longer listed to this signer.
+ */
+enum KeptAnswer {
+  /** Taken as the request's answer, now or before. */
+  TAKEN = "taken",
+  /** The request still waits for it, this signer holding its send, and the chain doesn't show it: it may be sent again. */
+  UNSEEN = "unseen",
+  /** Settled, gone, or another wallet's to send or answered: never sent again, nor reported. */
+  FINAL = "final",
+  /** No answer for now (no answer, 5xx, 429, a lapsed session): asked again on a later pass. */
+  LATER = "later",
+}
+
+/** Why a kept transaction left the record before any receipt: its chain doesn't know it, and it can't be sent again. */
+enum DropCause {
+  /** Another transaction of Main's wallet was mined at its nonce: it can never be mined. */
+  NONCE_USED = "nonce-used",
+  /** lebroker settled its request, or another wallet answers it: nothing sends it any more. */
+  SETTLED = "settled",
 }
 
 /** What a log line says was signed, where it's no allowlist's summary. */
@@ -100,4 +126,4 @@ enum SignerAction {
   SENT_BEFORE = "Main's transaction, sent already",
 }
 
-export { DeclineNote, FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal }
+export { DeclineNote, DropCause, FailedStep, HttpStatus, KeptAnswer, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal }

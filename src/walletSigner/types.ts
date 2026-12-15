@@ -87,8 +87,8 @@ type WaitsStillProps = { id: string }
 /** The requests lebroker lists as waiting now, by id. */
 type FollowSentProps = { waiting: ReadonlySet<string> }
 
-/** A transaction kept in the record, not mined, that no pass sends: sent again as signed. */
-type SendAgainProps = { kept: SentTransaction; logged: LoggedRequest }
+/** A kept transaction whose hash no pass of a waiting request reports: given up on, or no longer listed to this signer. */
+type KeptProps = { kept: SentTransaction; logged: LoggedRequest }
 
 /**
  * The entries as the service lists them; the wallet's own address, the Main each must name and be signed by; and the
@@ -103,6 +103,11 @@ type DeclineProps = { id: string; reason: string; logged: LoggedRequest }
 
 /** `reason`: why it's declined. `hash`: the transaction this signer signed for the request, kept in its record; none else. */
 type DeclineWordsProps = { reason: string; hash: Hex | undefined }
+
+type CutTextProps = { text: string; max: number }
+
+/** What reporting a kept transaction's hash again threw; null when lebroker took it. */
+type KeptAnswerOfProps = { error: unknown }
 
 /** The requests that didn't read, as the service listed them. */
 type DeclineUnreadableProps = { unreadable: readonly UnreadableRequest[] }
@@ -184,6 +189,7 @@ export type {
   CreateKeptReadsProps,
   CreateLighterAccountsReaderProps,
   CreateWalletSignerProps,
+  CutTextProps,
   DeclineProps,
   DeclineUnreadableProps,
   DeclineWordsProps,
@@ -191,6 +197,8 @@ export type {
   FollowSentProps,
   DepositAddressReader,
   GiveUpProps,
+  KeptAnswerOfProps,
+  KeptProps,
   KeptReadFailureProps,
   KeptReadProps,
   KeptReads,
@@ -206,7 +214,6 @@ export type {
   WaitsStillProps,
   ReadFailureProps,
   RequestReadProps,
-  SendAgainProps,
   StatusOfProps,
   StillWaitsProps,
   TransientStatusProps,

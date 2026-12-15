@@ -1,13 +1,35 @@
-import { createPublicClient, http, keccak256, TransactionReceiptNotFoundError, type Chain, type PublicClient } from "viem"
+import {
+  createPublicClient,
+  http,
+  keccak256,
+  parseTransaction,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
+  type Chain,
+  type PublicClient,
+} from "viem"
 import * as chains from "viem/chains"
 import { GAS_MARGIN_PERCENT } from "./constants"
 import { ChainRefusalReason } from "./enums"
 import { ChainRefusal } from "./errors"
-import type { ChainOfProps, ClientOfProps, CreateWalletChainsProps, WalletChains } from "./types"
+import type { ChainOfProps, ClientOfProps, CreateWalletChainsProps, ReadReceiptProps, ReceiptRead, WalletChains } from "./types"
 
 /** viem's own chain of that id, a mainnet's: never a testnet that reuses the id. */
 function chainOf({ chainId }: ChainOfProps): Chain | undefined {
   return Object.values(chains).find(chain => chain.id === chainId && chain.testnet !== true)
+}
+
+/** A transaction's receipt, as its chain reads it: null while it isn't mined. Rejects when the chain can't be read. */
+async function readReceipt({ client, hash }: ReadReceiptProps): Promise<ReceiptRead | null> {
+  try {
+    const receipt = await client.getTransactionReceipt({ hash })
+    return { reverted: receipt.status === "reverted" }
+  } catch (error) {
+    if (error instanceof TransactionReceiptNotFoundError) {
+      return null
+    }
+    throw error
+  }
 }
 
 /**
@@ -75,16 +97,26 @@ function createWalletChains({ account, rpcUrls }: CreateWalletChainsProps): Wall
         }
       }
     },
-    receipt: async ({ chainId, hash }) => {
-      try {
-        const receipt = await clientOf({ chainId }).getTransactionReceipt({ hash })
-        return { reverted: receipt.status === "reverted" }
-      } catch (error) {
-        if (error instanceof TransactionReceiptNotFoundError) {
-          return null
-        }
-        throw error
+    receipt: ({ chainId, hash }) => readReceipt({ client: clientOf({ chainId }), hash }),
+    lookup: async ({ chainId, hash, raw }) => {
+      const client = clientOf({ chainId })
+      const nonce = parseTransaction(raw).nonce
+      // The account's nonce read first, then the transaction: one mined in between shows its receipt, never a nonce
+      // taken by another.
+      const next = await client.getTransactionCount({ address: account.address, blockTag: "latest" })
+      if ((await readReceipt({ client, hash })) !== null) {
+        return { known: true, nonceUsed: true }
       }
+      const known = await client.getTransaction({ hash }).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof TransactionNotFoundError) {
+            return false
+          }
+          throw error
+        },
+      )
+      return { known, nonceUsed: nonce !== undefined && next > nonce }
     },
   }
 }

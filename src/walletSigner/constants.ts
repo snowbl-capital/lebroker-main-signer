@@ -49,8 +49,18 @@ const MAX_BLIND_PASSES = 3
 /** The kind a log line names for a request whose kind doesn't read. */
 const UNKNOWN_KIND = "unknown"
 
-/** The longest refusal lebroker takes, in characters: the rest of a longer one is cut. */
+/** The longest refusal lebroker takes, in characters as JavaScript counts them: the rest of a longer one is cut. */
 const MAX_DECLINE_REASON = 300
+
+/** The first and last UTF-16 code units that open a surrogate pair: a cut never falls between the two halves. */
+const HIGH_SURROGATE_FIRST = 0xd800
+const HIGH_SURROGATE_LAST = 0xdbff
+
+/**
+ * How long a kept transaction must read as never to be mined, the chain not knowing it, before it leaves the record,
+ * in ms: read so on two passes this far apart, as a chain's latest block may yet be replaced.
+ */
+const DROP_CONFIRM_MS = 300_000
 
 /**
  * How long a venue's deposit address for the wallet is kept once read, in ms: a pass every few seconds would otherwise
@@ -84,6 +94,9 @@ export {
   DEPOSIT_ADDRESS_CACHE_MS,
   DEPOSIT_ADDRESS_PAUSE_MS,
   DEPOSIT_WITHDRAWAL_VENUES,
+  DROP_CONFIRM_MS,
+  HIGH_SURROGATE_FIRST,
+  HIGH_SURROGATE_LAST,
   LIGHTER_ACCOUNTS_CACHE_MS,
   LIGHTER_ACCOUNTS_PAUSE_MS,
   LIGHTER_READS,
