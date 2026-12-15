@@ -18,6 +18,7 @@ import {
   DEPOSIT_ADDRESS_CACHE_MS,
   DEPOSIT_ADDRESS_PAUSE_MS,
   DEPOSIT_WITHDRAWAL_VENUES,
+  FINAL_REFUSALS,
   HIGH_SURROGATE_FIRST,
   HIGH_SURROGATE_LAST,
   LIGHTER_ACCOUNTS_CACHE_MS,
@@ -225,16 +226,18 @@ function declineWords({ reason, hash }: DeclineWordsProps): string {
 
 /**
  * What lebroker's answer to a kept transaction's hash reported again says: taken; not on chain yet for a request that
- * still waits for it (`TRANSACTION_UNSEEN`); no answer for now; or final, any other refusal.
+ * still waits for it (`TRANSACTION_UNSEEN`); final, a refusal that settles the request for this signer
+ * (`FINAL_REFUSALS`); or anything else, which says nothing for good.
  */
 function keptAnswerOf({ error }: KeptAnswerOfProps): KeptAnswer {
   if (error === null) {
     return KeptAnswer.TAKEN
   }
-  if (error instanceof ApiError && error.code === ApiRefusalCode.TRANSACTION_UNSEEN) {
+  const code = error instanceof ApiError ? error.code : null
+  if (code === ApiRefusalCode.TRANSACTION_UNSEEN) {
     return KeptAnswer.UNSEEN
   }
-  return transientStatus({ status: statusOf({ error }) }) ? KeptAnswer.LATER : KeptAnswer.FINAL
+  return code !== null && FINAL_REFUSALS.has(code) ? KeptAnswer.FINAL : KeptAnswer.LATER
 }
 
 const runtimeTimers: Timers = {

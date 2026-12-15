@@ -90,8 +90,9 @@ type SetReceiptOnSignProps = { receipt: ReceiptRead | null }
  * Main's wallet on its chains, for tests: what it was asked to sign and send, and the receipts a test sets. `refuse`
  * makes each signature refused so, until set back to null; `failNextSigns` fails the next ones as an RPC would, and
  * `failNextBroadcasts` the next sends, each noted all the same, as an RPC that fails may have passed it on. `setDown`
- * makes its RPC fail every send and read of a signed transaction, as in an outage, until set back; `takeNonce` has
- * another transaction of the wallet mined at a transaction's nonce, which its chain then refuses and forgets.
+ * makes its RPC fail every signature, send and read, as in an outage, until set back; `takeNonce` has another
+ * transaction of the wallet mined at a transaction's nonce, which its chain then refuses and forgets; `evict` has its
+ * chain forget a transaction it took, not mined, as a mempool lets one go.
  */
 type FakeChains = WalletChains & {
   signed: TransactionCall[]
@@ -101,6 +102,7 @@ type FakeChains = WalletChains & {
   failNextBroadcasts: (props: FailNextProps) => void
   setDown: (props: FailingProps) => void
   takeNonce: (props: HashProps) => void
+  evict: (props: HashProps) => void
   setReceipt: (props: SetReceiptProps) => void
   /** The receipt each transaction signed from now on has at once, as one mined and read before its hash is reported. */
   setReceiptOnSign: (props: SetReceiptOnSignProps) => void

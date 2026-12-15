@@ -9,7 +9,7 @@ import type { ReadDepositAddress } from "../signableRequest/types"
 import type { SentTransaction, SentTransactions } from "../sentTransactions/types"
 import type { TransactionCall, WalletChains } from "../walletChains/types"
 import type { WalletKey } from "../wallets/wallets"
-import type { FailedStep, PassOutcome, ReadSubject } from "./enums"
+import type { DropCause, FailedStep, PassOutcome, ReadSubject } from "./enums"
 
 type EveryProps = { ms: number; run: () => void }
 
@@ -89,6 +89,9 @@ type FollowSentProps = { waiting: ReadonlySet<string> }
 
 /** A kept transaction whose hash no pass of a waiting request reports: given up on, or no longer listed to this signer. */
 type KeptProps = { kept: SentTransaction; logged: LoggedRequest }
+
+/** A kept transaction read as never to be mined nor sent, and why. */
+type DropConfirmedProps = KeptProps & { cause: DropCause }
 
 /**
  * The entries as the service lists them; the wallet's own address, the Main each must name and be signed by; and the
@@ -193,6 +196,7 @@ export type {
   DeclineProps,
   DeclineUnreadableProps,
   DeclineWordsProps,
+  DropConfirmedProps,
   FailedTransactionProps,
   FollowSentProps,
   DepositAddressReader,

@@ -106,10 +106,26 @@ enum KeptAnswer {
   TAKEN = "taken",
   /** The request still waits for it, this signer holding its send, and the chain doesn't show it: it may be sent again. */
   UNSEEN = "unseen",
-  /** Settled, gone, or another wallet's to send or answered: never sent again, nor reported. */
+  /** Settled, gone, no longer awaited, declined, or another wallet's to send or answer (`FINAL_REFUSALS`). */
   FINAL = "final",
-  /** No answer for now (no answer, 5xx, 429, a lapsed session): asked again on a later pass. */
+  /** Any other answer, or none (no answer, 5xx, 429, a lapsed session, a suspended user): asked again later. */
   LATER = "later",
+}
+
+/** lebroker's refusals of a signature request's answer this signer acts on, by their code: those that settle it. */
+enum LebrokerRefusalCode {
+  /** Expired, refused by its venue or replaced. */
+  SETTLED = "SETTLED",
+  /** Not the user's, or gone. */
+  NOT_FOUND = "NOT_FOUND",
+  /** What asked it no longer waits for it: cancelled, never signed. */
+  NOT_AWAITED = "NOT_AWAITED",
+  /** Main declined it: what asked it ended. */
+  DECLINED = "DECLINED",
+  /** Another transaction answers it already. */
+  OTHER_TRANSACTION = "OTHER_TRANSACTION",
+  /** Another window, or another signer, holds its send. */
+  SEND_CLAIMED = "SEND_CLAIMED",
 }
 
 /** Why a kept transaction left the record before any receipt: its chain doesn't know it, and it can't be sent again. */
@@ -126,4 +142,16 @@ enum SignerAction {
   SENT_BEFORE = "Main's transaction, sent already",
 }
 
-export { DeclineNote, DropCause, FailedStep, HttpStatus, KeptAnswer, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal }
+export {
+  DeclineNote,
+  DropCause,
+  FailedStep,
+  HttpStatus,
+  KeptAnswer,
+  LebrokerRefusalCode,
+  PassOutcome,
+  ReadFailure,
+  ReadSubject,
+  SignerAction,
+  SignerRefusal,
+}

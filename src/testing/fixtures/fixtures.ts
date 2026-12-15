@@ -318,6 +318,9 @@ function fakeChains(): FakeChains {
     takeNonce: ({ hash }) => {
       nonceTaken.add(hash)
     },
+    evict: ({ hash }) => {
+      taken.delete(hash)
+    },
     setReceipt: ({ hash, receipt }) => {
       receipts.set(hash, receipt)
     },
@@ -327,6 +330,10 @@ function fakeChains(): FakeChains {
     sign: call => {
       if (refusal !== null) {
         return Promise.reject(new ChainRefusal({ reason: refusal, chainId: call.chainId }))
+      }
+      // Its nonce, gas and fees are read from the chain: none while its RPC is down.
+      if (down) {
+        return unreachable()
       }
       if (failuresLeft > 0) {
         failuresLeft -= 1

@@ -1,5 +1,5 @@
 import { VenueId } from "../lebroker/core/model"
-import { HttpStatus } from "./enums"
+import { HttpStatus, LebrokerRefusalCode } from "./enums"
 
 /** The event the service pushes when one of the user's signature requests is asked or settled (D37). */
 const SIGNATURE_REQUESTS_EVENT = "signature-requests"
@@ -63,6 +63,32 @@ const HIGH_SURROGATE_LAST = 0xdbff
 const DROP_CONFIRM_MS = 300_000
 
 /**
+ * lebroker's answers to a kept transaction's hash that say it's never this signer's to send or report again: its
+ * request settled, gone, no longer awaited, declined by Main, or another wallet's. Any other waits for a later pass.
+ */
+const FINAL_REFUSALS: ReadonlySet<string> = new Set([
+  LebrokerRefusalCode.SETTLED,
+  LebrokerRefusalCode.NOT_FOUND,
+  LebrokerRefusalCode.NOT_AWAITED,
+  LebrokerRefusalCode.DECLINED,
+  LebrokerRefusalCode.OTHER_TRANSACTION,
+  LebrokerRefusalCode.SEND_CLAIMED,
+])
+
+/**
+ * A mined transaction's hash reported again while lebroker doesn't take it nor refuse it for good: `UNSEEN_TRIES`
+ * times `UNSEEN_RETRY_MS` apart, as a request's own report, then twice as long after each, up to this, in ms.
+ */
+const REPORT_BACKOFF_MAX_MS = 600_000
+
+/**
+ * A kept transaction its chain doesn't know, sent again: the next time no sooner than this after, in ms, twice as
+ * long after each, up to the most. One its RPC took and later let go is sent again so, never signed afresh.
+ */
+const RESEND_WAIT_FIRST_MS = 60_000
+const RESEND_WAIT_MAX_MS = 1_800_000
+
+/**
  * How long a venue's deposit address for the wallet is kept once read, in ms: a pass every few seconds would otherwise
  * call the venue each time, well past what its rate limit allows. Short, as the address is read just before signing.
  */
@@ -95,6 +121,7 @@ export {
   DEPOSIT_ADDRESS_PAUSE_MS,
   DEPOSIT_WITHDRAWAL_VENUES,
   DROP_CONFIRM_MS,
+  FINAL_REFUSALS,
   HIGH_SURROGATE_FIRST,
   HIGH_SURROGATE_LAST,
   LIGHTER_ACCOUNTS_CACHE_MS,
@@ -106,6 +133,9 @@ export {
   POLL_MS,
   RATE_LIMIT_BACKOFF_MAX_MS,
   RATE_LIMIT_BACKOFF_MS,
+  REPORT_BACKOFF_MAX_MS,
+  RESEND_WAIT_FIRST_MS,
+  RESEND_WAIT_MAX_MS,
   SAFETY_POLL_MS,
   SETTLED_STATUSES,
   SIGNATURE_REQUESTS_EVENT,
