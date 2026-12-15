@@ -45,9 +45,14 @@ type LighterAccountIndexProps = { recipient: string }
 /** A bridge Main is asked for, as the service sent it beside the request, not yet read. */
 type BridgeLighterAccountProps = { bridge: unknown }
 
-/** Relay's order, as the request carries it, and an address it must not refund. */
-/** `creditedOn`: the Relay chain where a refund to `recipient` reaches it as a delivery does, left out of the check. */
-type RefundsToProps = { order: unknown; recipient: string; creditedOn?: string }
+/** Where a refund to a bridge's recipient reaches it as the delivery does: on Relay's `chain`, in `currency` if named. */
+type CreditedRefund = { chain: string; currency?: string }
+
+/** A refund of Relay's order as read, and where its recipient is credited as by the delivery. */
+type CreditedRefundProps = { refund: Record<string, unknown>; credited: CreditedRefund | undefined }
+
+/** Relay's order, as the request carries it, and an address it must not refund but where it's `credited`. */
+type RefundsToProps = { order: unknown; recipient: string; credited: CreditedRefund | undefined }
 
 /** A bridge's origin. */
 type BridgeCeilingProps = { from: BridgeExpectation["from"] }
@@ -155,6 +160,8 @@ export type {
   MainRelayTypedProps,
   MainTypedProps,
   OwnLighterAccountProps,
+  CreditedRefund,
+  CreditedRefundProps,
   RefundsToProps,
   RelayCallProps,
   RelaySignedProps,

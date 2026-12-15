@@ -7,6 +7,7 @@ import {
   checkBridgeNonce,
   checkBridgeOrder,
   record,
+  RELAY_WALLETS,
   relayEndpoint,
   same,
 } from "@lamarge/sdk/protocol"
@@ -25,6 +26,7 @@ import type {
   RefundsToProps,
   CheckBridgeProps,
   CheckedBridge,
+  CreditedRefundProps,
   ExpectedTypedProps,
   LighterAccountIndexProps,
   MainRelayCallProps,
@@ -44,8 +46,8 @@ const RECIPIENT: PolicyDecision = { allowed: false, refusal: Refusal.RELAY_BRIDG
  * Whom a move the key pays may deliver to: the key's own address, which is its own wallet or, on a venue, its own
  * account there; or a Bybit or Binance deposit address Main signed for its account, as a wallet delivery on the chain
  * Main signed it for, in the USDC its venue credits there (`DEPOSIT_PROOF_TOKENS`), as a LaMarge take into it may,
- * with no refund paid to it: the venue would credit neither another token nor a
- * refund. The bridge names no venue, so the proof's own is the one paid: either is the account's. Or,
+ * with no refund paid to it but there in that USDC, Relay's last refund, which the venue credits as it credits the
+ * delivery: it would credit no other token. The bridge names no venue, so the proof's own is the one paid: either is the account's. Or,
  * for a move into Lighter, the payer's own Lighter account, by the index LaMarge names it, as Lighter itself reports its
  * owner to the signing side (`lighterOwners`), with no refund paid to that index but on Lighter itself, where Relay
  * refunds it as it delivers to it. Any other address or Lighter account is refused.
@@ -58,19 +60,25 @@ function bridgeRecipient({ terms, payer, venueDeposit, order, lighterOwners }: B
     // Relay refunds a Lighter account on Lighter, as it delivers to it; anywhere else its index reaches nobody.
     return (
       ownLighterAccount({ recipient: terms.recipient, payer, lighterOwners }) &&
-      !refundsTo({ order, recipient: terms.recipient, creditedOn: LIGHTER_RELAY_CHAIN })
+      !refundsTo({ order, recipient: terms.recipient, credited: { chain: LIGHTER_RELAY_CHAIN } })
     )
   }
   if (venueDeposit === undefined || !same(terms.recipient, venueDeposit.address)) {
     return false
   }
   const usdc = DEPOSIT_PROOF_TOKENS[venueDeposit.venue].get(venueDeposit.chainId)?.address
+  if (usdc === undefined) {
+    return false
+  }
+  // Relay's last refund, on the destination chain to the recipient in the token delivered, which the venue credits as
+  // it credits the delivery: paid there in that USDC alone.
+  const delivered = RELAY_WALLETS.find(wallet => wallet.chainId === venueDeposit.chainId && same(wallet.currency, usdc))
+  const credited = delivered === undefined ? undefined : { chain: delivered.chain, currency: delivered.currency }
   return (
     terms.to.venue === MoveVenue.WALLET &&
     terms.to.chain_id === venueDeposit.chainId &&
-    usdc !== undefined &&
     same(terms.to.token, usdc) &&
-    !refundsTo({ order, recipient: venueDeposit.address })
+    !refundsTo({ order, recipient: venueDeposit.address, credited })
   )
 }
 
@@ -102,14 +110,25 @@ function bridgeLighterAccount({ bridge }: BridgeLighterAccountProps): number | u
   return lighterAccountIndex({ recipient: read.data.terms.recipient })
 }
 
+/** Whether a refund of Relay's order is paid where `credited` says its recipient is credited as by the delivery. */
+function creditedRefund({ refund, credited }: CreditedRefundProps): boolean {
+  if (credited === undefined || refund.chainId !== credited.chain) {
+    return false
+  }
+  return credited.currency === undefined || same(refund.currency, credited.currency)
+}
+
 /**
- * Whether any refund of Relay's order pays `recipient`, but on `creditedOn`; an order that doesn't read as one pays it,
- * to be safe.
+ * Whether any refund of Relay's order pays `recipient`, but where it's `credited`; an order that doesn't read as one
+ * pays it, to be safe.
  */
-function refundsTo({ order, recipient, creditedOn }: RefundsToProps): boolean {
+function refundsTo({ order, recipient, credited }: RefundsToProps): boolean {
   try {
     return array(record(order).inputs).some(input =>
-      array(record(input).refunds).some(refund => record(refund).chainId !== creditedOn && same(record(refund).recipient, recipient)),
+      array(record(input).refunds).some(refund => {
+        const read = record(refund)
+        return !creditedRefund({ refund: read, credited }) && same(read.recipient, recipient)
+      }),
     )
   } catch {
     return true
