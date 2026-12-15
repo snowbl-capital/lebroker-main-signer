@@ -75,6 +75,10 @@ type RefuseProps = { reason: ChainRefusalReason | null }
 
 type FailNextProps = { times: number }
 
+type FailingProps = { failing: boolean }
+
+type HashProps = { hash: Hex }
+
 /** A LaMarge move's request that Main's wallet send a transaction, as the service lists it. */
 type TransactionRequestProps = { id: string; accountId: string; transaction: TransactionCall }
 
@@ -84,13 +88,21 @@ type SetReceiptOnSignProps = { receipt: ReceiptRead | null }
 
 /**
  * Main's wallet on its chains, for tests: what it was asked to sign and send, and the receipts a test sets. `refuse`
- * makes each signature refused so, until set back to null; `failNextSigns` fails the next ones as an RPC would.
+ * makes each signature refused so, until set back to null; `failNextSigns` fails the next ones as an RPC would, and
+ * `failNextBroadcasts` the next sends, each noted all the same, as an RPC that fails may have passed it on. `setDown`
+ * makes its RPC fail every signature, send and read, as in an outage, until set back; `takeNonce` has another
+ * transaction of the wallet mined at a transaction's nonce, which its chain then refuses and forgets; `evict` has its
+ * chain forget a transaction it took, not mined, as a mempool lets one go.
  */
 type FakeChains = WalletChains & {
   signed: TransactionCall[]
   broadcasts: Hex[]
   refuse: (props: RefuseProps) => void
   failNextSigns: (props: FailNextProps) => void
+  failNextBroadcasts: (props: FailNextProps) => void
+  setDown: (props: FailingProps) => void
+  takeNonce: (props: HashProps) => void
+  evict: (props: HashProps) => void
   setReceipt: (props: SetReceiptProps) => void
   /** The receipt each transaction signed from now on has at once, as one mined and read before its hash is reported. */
   setReceiptOnSign: (props: SetReceiptOnSignProps) => void
@@ -133,7 +145,9 @@ type ApproveProps = {
 export type {
   AddressBookContext,
   FailNextProps,
+  FailingProps,
   FakeChains,
+  HashProps,
   RefuseProps,
   SetReceiptOnSignProps,
   SetReceiptProps,

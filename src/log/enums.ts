@@ -17,6 +17,11 @@ enum LogEvent {
   MINED = "mined",
   /** Main's transaction mined, and reverted by its chain: nothing moved. Never sent again. */
   REVERTED = "reverted",
+  /**
+   * Main's transaction dropped from the record unmined: its chain doesn't know it, and another transaction took its
+   * nonce or lebroker settled its request. Never sent again.
+   */
+  DROPPED = "dropped",
   /** The allowlist refused a request: told once, left for the user to sign or not in the browser. */
   REFUSED = "refused",
   /**

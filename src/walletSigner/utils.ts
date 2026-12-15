@@ -4,6 +4,7 @@ import { isAddressBookMessage, verifiedAddressBookEntry } from "../lebroker/acco
 import { issuesText } from "../helpers/readItems/readItems"
 import { SignaturePayloadKind, SignatureRequestKind, SignatureRequestState } from "../lebroker/accounts/model"
 import { VenueId } from "../lebroker/core/model"
+import { ApiRefusalCode } from "../lebroker/web/enums"
 import { withApiScope } from "../lebroker/web/helpers/fetchApi/fetchApi"
 import {
   depositAddressOf,
@@ -17,19 +18,26 @@ import {
   DEPOSIT_ADDRESS_CACHE_MS,
   DEPOSIT_ADDRESS_PAUSE_MS,
   DEPOSIT_WITHDRAWAL_VENUES,
+  FINAL_REFUSALS,
+  HIGH_SURROGATE_FIRST,
+  HIGH_SURROGATE_LAST,
   LIGHTER_ACCOUNTS_CACHE_MS,
   LIGHTER_ACCOUNTS_PAUSE_MS,
   LIGHTER_READS,
   MAX_DECLINE_REASON,
 } from "./constants"
-import { HttpStatus, SignerRefusal } from "./enums"
+import { DeclineNote, HttpStatus, KeptAnswer, SignerRefusal } from "./enums"
 import type {
   AsksAddressBookEntryProps,
   CreateDepositAddressReaderProps,
   CreateKeptReadsProps,
   CreateLighterAccountsReaderProps,
+  CutTextProps,
+  DeclineWordsProps,
   DepositAddressReader,
+  DoublingWaitProps,
   ErrorTextProps,
+  KeptAnswerOfProps,
   KeptReads,
   LighterAccountsReader,
   StatusOfProps,
@@ -186,9 +194,56 @@ function stillWaits({ request, now }: StillWaitsProps): boolean {
   return !(expiresAt <= now)
 }
 
+/**
+ * A text cut to at most `max` characters as JavaScript counts them, as lebroker counts a decline's: never between the
+ * two halves of a surrogate pair, whose first half the cut then leaves out.
+ */
+function cutText({ text, max }: CutTextProps): string {
+  if (text.length <= max) {
+    return text
+  }
+  const last = text.charCodeAt(max - 1)
+  return text.slice(0, last >= HIGH_SURROGATE_FIRST && last <= HIGH_SURROGATE_LAST ? max - 1 : max)
+}
+
 /** The reason a request that didn't read is declined with: the fields that didn't, paths and codes only, cut to fit. */
 function unreadableReason({ issues }: UnreadableReasonProps): string {
-  return `${SignerRefusal.UNREADABLE} ${issuesText({ issues })}`.slice(0, MAX_DECLINE_REASON)
+  return cutText({ text: `${SignerRefusal.UNREADABLE} ${issuesText({ issues })}`, max: MAX_DECLINE_REASON })
+}
+
+/**
+ * A decline's words as lebroker takes them, cut to `MAX_DECLINE_REASON`. Where this signer signed a transaction for the
+ * request, they name its hash, whole, whatever the reason: it may have reached its chain, and lebroker then keeps its
+ * send this signer's, so no window sends a second, while its chain doesn't show it reverted.
+ */
+function declineWords({ reason, hash }: DeclineWordsProps): string {
+  const words = cutText({ text: reason, max: MAX_DECLINE_REASON })
+  if (hash === undefined || words.includes(hash)) {
+    return words
+  }
+  const named = ` ${DeclineNote.SIGNED_TRANSACTION} ${hash}`
+  return `${cutText({ text: reason, max: MAX_DECLINE_REASON - named.length })}${named}`
+}
+
+/**
+ * What lebroker's answer to a kept transaction's hash reported again says: taken; not on chain yet for a request that
+ * still waits for it (`TRANSACTION_UNSEEN`); final, a refusal that settles the request for this signer
+ * (`FINAL_REFUSALS`); or anything else, which says nothing for good.
+ */
+function keptAnswerOf({ error }: KeptAnswerOfProps): KeptAnswer {
+  if (error === null) {
+    return KeptAnswer.TAKEN
+  }
+  const code = error instanceof ApiError ? error.code : null
+  if (code === ApiRefusalCode.TRANSACTION_UNSEEN) {
+    return KeptAnswer.UNSEEN
+  }
+  return code !== null && FINAL_REFUSALS.has(code) ? KeptAnswer.FINAL : KeptAnswer.LATER
+}
+
+/** How long to wait after `tries` tries: `first` after the first, twice as long after each, never more than `max`. */
+function doublingWait({ tries, first, max }: DoublingWaitProps): number {
+  return Math.min(first * 2 ** (tries - 1), max)
 }
 
 const runtimeTimers: Timers = {
@@ -217,7 +272,11 @@ export {
   createDepositAddressReader,
   createKeptReads,
   createLighterAccountsReader,
+  cutText,
+  declineWords,
+  doublingWait,
   errorText,
+  keptAnswerOf,
   runtimeTimers,
   statusOf,
   stillWaits,

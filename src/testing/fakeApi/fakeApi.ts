@@ -26,6 +26,7 @@ import {
   SIGN_ROUTE,
   SIGNATURE_REQUESTS_FRAME,
 } from "./constants"
+import { LebrokerRefusalCode } from "../../walletSigner/enums"
 import { declineBody, signBody, signInBody } from "./schema"
 import type {
   Decline,
@@ -87,6 +88,8 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
   const submissions: Submission[] = []
   const signIns: SignIn[] = []
   const declines: Decline[] = []
+  // The answer each signed request took, by its id: a transaction's hash is taken again as its answer, never another.
+  const answered = new Map<string, string>()
   const calls: string[] = []
   const streamCapabilities: (string | null)[] = []
   const books = new Map<string, FakeEntry[]>()
@@ -182,10 +185,21 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
     const body = signBody.parse(await request.json())
     const found = (requests.get(user.id) ?? []).find(own => own.id === id)
     if (found === undefined) {
-      return json({ body: { error: "This signature request isn't yours, or it's gone" }, status: 404 })
+      return json({ body: { error: "This signature request isn't yours, or it's gone", code: LebrokerRefusalCode.NOT_FOUND }, status: 404 })
+    }
+    // Signed already, it answers as signed: a transaction to its own hash only, another being a second one sent.
+    if (found.state === SignatureRequestState.SIGNED) {
+      const held = answered.get(id) ?? ""
+      if (found.payload.kind === SignaturePayloadKind.TRANSACTION && held.toLowerCase() !== body.signature.toLowerCase()) {
+        return json({
+          body: { error: "Another transaction already answers this request", code: LebrokerRefusalCode.OTHER_TRANSACTION },
+          status: 409,
+        })
+      }
+      return json({ body: answerOf({ item: found }) })
     }
     if (found.state !== SignatureRequestState.WAITING && found.state !== SignatureRequestState.DEFERRED) {
-      return json({ body: { error: "This signature request was already signed, or it expired" }, status: 409 })
+      return json({ body: { error: "This signature request is no longer open", code: LebrokerRefusalCode.SETTLED }, status: 409 })
     }
     if (!(await verify({ address: user.address, payload: found.payload, signature: body.signature }))) {
       return json({ body: { error: "This signature isn't Main's: sign it with the wallet you signed in with" }, status: 400 })
@@ -199,6 +213,7 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
       return json({ body: { error: failed.error, ...(failed.code === undefined ? {} : { code: failed.code }) }, status: failed.status })
     }
     found.state = SignatureRequestState.SIGNED
+    answered.set(id, body.signature)
     const submission = { requestId: id, address: user.address, signature: body.signature }
     submissions.push(submission)
     waiters.get(id)?.(submission)
@@ -275,8 +290,11 @@ function createFakeApi({ users, answerAs, deployment = DEPLOYMENT_SETTINGS }: Fa
           },
         })
       case `${HttpMethod.GET} ${ApiRoute.SIGNATURE_REQUESTS}`: {
+        // A transaction its signer declined is no longer listed to it, open still, its hash still taken from it.
         const open = (requests.get(user.id) ?? []).filter(
-          own => own.state === SignatureRequestState.WAITING || own.state === SignatureRequestState.DEFERRED,
+          own =>
+            (own.state === SignatureRequestState.WAITING || own.state === SignatureRequestState.DEFERRED) &&
+            !(own.payload.kind === SignaturePayloadKind.TRANSACTION && own.signerDeclined !== null),
         )
         return json({
           body: {

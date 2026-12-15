@@ -22,7 +22,7 @@ import {
   SignaturePayloadKind,
 } from "../lebroker/accounts/model"
 import { COLLATERAL_ROUTE, USDC_ASSET, fromHex, transferMessage } from "@lamarge/sdk/protocol"
-import { ChainId, Network, VenueId } from "../lebroker/core/model"
+import { ChainId, Network, VenueId, shortAddress } from "../lebroker/core/model"
 import {
   DepositProofVenue,
   MAIN_BINANCE_DEPOSIT_ADDRESS_PROOF_TYPES,
@@ -38,7 +38,7 @@ import { FAKE_FUTURE_KIND } from "../testing/fakeApi/constants"
 import { createFakeApi } from "../testing/fakeApi/fakeApi"
 import type { FakeApi } from "../testing/fakeApi/types"
 import { ApiRefusalCode } from "../lebroker/web/enums"
-import { UNSEEN_RETRY_MS } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/constants"
+import { UNSEEN_RETRY_MS, UNSEEN_TRIES } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsMutationSign/constants"
 import type { SignatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
 import { openSentTransactions } from "../sentTransactions/sentTransactions"
 import { ChainRefusalReason } from "../walletChains/enums"
@@ -54,17 +54,22 @@ import {
   requestOf,
   transferRequest,
 } from "../testing/fixtures/fixtures"
-import type { ApproveProps, SetUpProps, TransactionRequestProps } from "../testing/fixtures/types"
+import type { ApproveProps, FakeChains, SetUpProps, TransactionRequestProps } from "../testing/fixtures/types"
 import { WalletKey } from "../wallets/wallets"
 import {
   DEPOSIT_ADDRESS_CACHE_MS,
   DEPOSIT_ADDRESS_PAUSE_MS,
+  DROP_CONFIRM_MS,
+  LOOKUP_WAIT_FIRST_MS,
   MAX_BLIND_PASSES,
+  MAX_DECLINE_REASON,
   MAX_SEND_ATTEMPTS,
   RATE_LIMIT_BACKOFF_MAX_MS,
   RATE_LIMIT_BACKOFF_MS,
+  STALE_AFTER_MS,
 } from "./constants"
-import { FailedStep, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
+import { DeclineNote, DropCause, FailedStep, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
+import { declineWords } from "./utils"
 import { createWalletSigner } from "./walletSigner"
 
 const AGENT = privateKeyToAccount(generatePrivateKey()).address
@@ -1594,13 +1599,16 @@ describe("a request too unreadable to name", () => {
   })
 })
 
-/** A move's deposit approval on Polygon that the allowlist accepts: Polygon's native USDC, to LaMarge's pinned escrow. */
-function approvalCall(): TransactionCall {
+/**
+ * A move's deposit approval on Polygon that the allowlist accepts: Polygon's native USDC, to LaMarge's pinned escrow,
+ * of 10 USDC unless said.
+ */
+function approvalCall({ amount = 10_000_000n }: { amount?: bigint } = {}): TransactionCall {
   const chain = CHAINS["polymarket"]
   if (chain === undefined) {
     throw new Error("missing chain")
   }
-  const data = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [getAddress(chain.escrow), 10_000_000n] })
+  const data = encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [getAddress(chain.escrow), amount] })
   return { chainId: chain.id, to: getAddress(POLYGON_USDC), data }
 }
 
@@ -1608,6 +1616,41 @@ function approvalCall(): TransactionCall {
 function transactionRequest({ id, accountId, transaction }: TransactionRequestProps): SignatureRequestView {
   const asked = requestOf({ id, accountId, kind: SignatureRequestKind.LAMARGE_MOVE, message: "unused" })
   return { ...asked, payload: { kind: SignaturePayloadKind.TRANSACTION, transaction } }
+}
+
+/** lebroker's answer to a hash its chain doesn't show it yet, for a request that still waits for it. */
+const UNSEEN = { status: 409, error: "Your transaction isn't on chain yet", code: ApiRefusalCode.TRANSACTION_UNSEEN }
+
+/**
+ * A transaction request whose sending the signer gives up on, its RPC down once it signed it: its first send fails,
+ * then its RPC fails everything, `MAX_SEND_ATTEMPTS` passes in all, and stays down. The request, and its hash.
+ */
+async function givenUpDuringOutage({ ctx, id }: { ctx: Awaited<ReturnType<typeof setUp>>; id: string }) {
+  const asked = transactionRequest({ id, accountId: ctx.mainId, transaction: approvalCall() })
+  ctx.api.addRequest({ userId: ctx.user.id, request: asked })
+  ctx.chains.failNextBroadcasts({ times: 1 })
+  await ctx.signer.pass()
+  ctx.chains.setDown({ failing: true })
+  for (let attempt = 2; attempt <= MAX_SEND_ATTEMPTS; attempt += 1) {
+    await ctx.signer.pass()
+  }
+  return { asked, hash: ctx.chains.broadcasts[0] ?? "0x" }
+}
+
+/** The same wallet's signer started again, on the same service, record files and clock, through `chains`. */
+async function restartOf({ ctx, chains, now }: { ctx: Awaited<ReturnType<typeof setUp>>; chains: FakeChains; now: () => number }) {
+  return createWalletSigner({
+    wallet: ctx.wallet,
+    client: createApiClient({ baseUrl: ctx.api.url, wallet: ctx.wallet, chainId: null, log: ctx.logs.log }),
+    chainId: null,
+    appOrigin: ctx.api.url.origin,
+    record: await openAddressBookRecord({ path: ctx.recordPath, deployment: ctx.deployment }),
+    chains,
+    sent: await openSentTransactions({ path: ctx.sentPath }),
+    log: ctx.logs.log,
+    timers: manualTimers(),
+    now,
+  })
 }
 
 describe("a transaction Main's wallet is asked to send", () => {
@@ -1717,7 +1760,8 @@ describe("a transaction Main's wallet is asked to send", () => {
 
   test("its hash refused, it's left to the browser with its hash, told it failed on chain when it reverted, never sent again", async () => {
     const ctx = await setUp()
-    ctx.api.failNextSign({ status: 400, error: "This signature isn't Main's", times: 2 })
+    // tx-8's hash, refused, then again when it's reported once mined; tx-9's.
+    ctx.api.failNextSign({ status: 400, error: "This signature isn't Main's", times: 3 })
     ctx.api.addRequest({
       userId: ctx.user.id,
       request: transactionRequest({ id: "tx-8", accountId: ctx.mainId, transaction: approvalCall() }),
@@ -1739,5 +1783,375 @@ describe("a transaction Main's wallet is asked to send", () => {
     await ctx.signer.pass()
     expect(ctx.logs.read().filter(line => line.event === LogEvent.REVERTED)).toMatchObject([{ requestId: "tx-9", hash: reverted }])
     expect(ctx.chains.signed).toHaveLength(2)
+  })
+
+  test("its RPC down once signed: declined naming its hash, kept, sent again while lebroker waits for it, its hash reported once mined", async () => {
+    const ctx = await setUp()
+    const hash = (await givenUpDuringOutage({ ctx, id: "tx-10" })).hash
+    // Signed once, and sent as signed each time: its chain may have taken it, though its RPC failed.
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.chains.broadcasts).toEqual(Array.from({ length: MAX_SEND_ATTEMPTS }, () => hash))
+    expect(ctx.api.submissions).toHaveLength(0)
+    // Its hash named, lebroker keeps its send this signer's: no window sends a second.
+    expect(ctx.api.declines).toEqual([{ requestId: "tx-10", reason: `${SignerRefusal.SENT_UNCONFIRMED} ${hash}` }])
+    expect(ctx.logs.read().filter(line => line.step === FailedStep.BROADCAST)).toMatchObject([
+      { requestId: "tx-10", hash, attempt: 1, retry: true },
+      { requestId: "tx-10", hash, attempt: 2, retry: true },
+      { requestId: "tx-10", hash, attempt: 3, retry: false },
+    ])
+    expect(ctx.logs.read().filter(line => line.step === FailedStep.RECEIPT).length).toBeGreaterThan(0)
+    // Never dropped from the record on its RPC's failures alone, nor sent or reported while it's down.
+    await ctx.signer.pass()
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toMatchObject({ transactions: [{ requestId: "tx-10", hash }] })
+    expect(ctx.chains.broadcasts).toHaveLength(MAX_SEND_ATTEMPTS)
+    expect(ctx.api.calls.filter(call => call.endsWith("/sign"))).toHaveLength(0)
+
+    // Its RPC answers again, and lebroker, asked first, still waits for it, unseen on chain: the same one is sent, once.
+    ctx.chains.setDown({ failing: false })
+    ctx.api.failNextSign(UNSEEN)
+    await ctx.signer.pass()
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.chains.broadcasts).toEqual(Array.from({ length: MAX_SEND_ATTEMPTS + 1 }, () => hash))
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SENT)).toMatchObject([{ requestId: "tx-10", hash }])
+    expect(ctx.api.declines).toHaveLength(1)
+
+    // Mined: its hash goes to lebroker, though no longer listed to the signer, and leaves the record once taken.
+    ctx.chains.setReceipt({ hash, receipt: { reverted: false } })
+    await ctx.signer.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.MINED)).toMatchObject([{ requestId: "tx-10", hash }])
+    expect(ctx.api.submissions.map(own => own.signature)).toEqual([hash])
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toEqual({ transactions: [] })
+  })
+
+  test("asked while its RPC is down, it's never signed, and declined as nothing sent", async () => {
+    const ctx = await setUp()
+    ctx.chains.setDown({ failing: true })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-21", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt += 1) {
+      await ctx.signer.pass()
+    }
+    expect(ctx.chains.signed).toHaveLength(0)
+    expect(ctx.chains.broadcasts).toHaveLength(0)
+    expect(ctx.api.declines).toEqual([{ requestId: "tx-21", reason: SignerRefusal.TRANSACTION_FAILED }])
+  })
+
+  test("declined while its RPC was down, then cancelled: never sent again, and dropped once its chain doesn't know it", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    const outage = await givenUpDuringOutage({ ctx, id: "tx-11" })
+    const asked = outage.asked
+    const hash = outage.hash
+    expect(ctx.api.declines).toEqual([{ requestId: "tx-11", reason: `${SignerRefusal.SENT_UNCONFIRMED} ${hash}` }])
+    // Main cancels it meanwhile; another transaction is asked on the same chain; the signer restarts, its RPC back.
+    asked.state = SignatureRequestState.CANCELLED
+    const next = approvalCall({ amount: 20_000_000n })
+    ctx.api.addRequest({ userId: ctx.user.id, request: transactionRequest({ id: "tx-12", accountId: ctx.mainId, transaction: next }) })
+    const chains = fakeChains()
+    const restarted = await restartOf({ ctx, chains, now: () => clock })
+    await restarted.pass()
+    // lebroker answers it settled: never sent again, and its chain held until it's read as never to be mined.
+    expect(chains.broadcasts).toHaveLength(0)
+    expect(chains.signed).toHaveLength(0)
+    clock += DROP_CONFIRM_MS
+    await restarted.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.DROPPED)).toMatchObject([
+      { requestId: "tx-11", hash, cause: DropCause.SETTLED },
+    ])
+    // Its chain freed: the next transaction there is signed and sent.
+    expect(chains.signed).toEqual([next])
+    expect(chains.broadcasts).toHaveLength(1)
+    expect(chains.broadcasts).not.toContain(hash)
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toEqual({ transactions: [expect.objectContaining({ requestId: "tx-12" })] })
+  })
+
+  test("its nonce taken by another transaction: dropped once its chain doesn't know it, though lebroker still waits, freeing its chain", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    const hash = (await givenUpDuringOutage({ ctx, id: "tx-13" })).hash
+    // Back up, the wallet's next nonce taken meanwhile in the browser.
+    ctx.chains.setDown({ failing: false })
+    ctx.chains.takeNonce({ hash })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-14", accountId: ctx.mainId, transaction: approvalCall({ amount: 20_000_000n }) }),
+    })
+    await ctx.signer.pass()
+    // Read once as never to be mined: kept, its chain held, until read so again later; never sent again meanwhile.
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.chains.broadcasts).toHaveLength(MAX_SEND_ATTEMPTS)
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.DROPPED)).toEqual([])
+    clock += DROP_CONFIRM_MS
+    await ctx.signer.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.DROPPED)).toMatchObject([
+      { requestId: "tx-13", hash, cause: DropCause.NONCE_USED },
+    ])
+    expect(ctx.chains.signed).toHaveLength(2)
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toEqual({ transactions: [expect.objectContaining({ requestId: "tx-14" })] })
+  })
+
+  test("its hash taken while it waited to be mined, then let go by its chain: sent again as signed, after a restart too; its nonce taken, dropped", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-17", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    expect(ctx.api.submissions.map(own => own.signature)).toEqual([hash])
+    // Its chain lets it go, unmined: lebroker holds its hash, so the same transaction is sent again, never another.
+    ctx.chains.evict({ hash })
+    await ctx.signer.pass()
+    expect(ctx.chains.broadcasts).toEqual([hash, hash])
+    // After a restart, lebroker answers its hash again as the request's: sent again so.
+    ctx.chains.evict({ hash })
+    const restarted = await restartOf({ ctx, chains: ctx.chains, now: () => clock })
+    await restarted.pass()
+    expect(ctx.chains.broadcasts).toEqual([hash, hash, hash])
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.api.submissions).toHaveLength(1)
+    // Its nonce taken by another transaction: dropped as never to be mined, read so no sooner than a minute after the
+    // last read, then again five minutes after; the next one on its chain goes.
+    ctx.chains.takeNonce({ hash })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-18", accountId: ctx.mainId, transaction: approvalCall({ amount: 20_000_000n }) }),
+    })
+    clock += LOOKUP_WAIT_FIRST_MS
+    await restarted.pass()
+    expect(ctx.chains.signed).toHaveLength(1)
+    clock += DROP_CONFIRM_MS
+    await restarted.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.DROPPED)).toMatchObject([
+      { requestId: "tx-17", hash, cause: DropCause.NONCE_USED },
+    ])
+    expect(ctx.chains.signed).toHaveLength(2)
+  })
+
+  test("put off while sending, its hash refused not for good (403): never dropped as settled, nor signed a second time", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    const asked = transactionRequest({ id: "tx-19", accountId: ctx.mainId, transaction: approvalCall() })
+    ctx.api.addRequest({ userId: ctx.user.id, request: asked })
+    ctx.chains.failNextBroadcasts({ times: 1 })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    // Put off by the user: no longer this signer's to send, its hash refused meanwhile, though not as settled.
+    asked.state = SignatureRequestState.DEFERRED
+    ctx.api.failNextSign({ status: 403, error: "Your access is suspended", times: 2 })
+    await ctx.signer.pass()
+    clock += DROP_CONFIRM_MS
+    await ctx.signer.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.DROPPED)).toEqual([])
+    // Back: its own transaction, sent and reported, never a second one signed.
+    asked.state = SignatureRequestState.WAITING
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.api.submissions.map(own => own.signature)).toEqual([hash])
+  })
+
+  test("mined after it was given up, its hash lebroker doesn't take yet is reported a few seconds apart, then less and less often", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    const hash = (await givenUpDuringOutage({ ctx, id: "tx-20" })).hash
+    ctx.chains.setDown({ failing: false })
+    ctx.chains.setReceipt({ hash, receipt: { reverted: false } })
+    ctx.api.failNextSign({ ...UNSEEN, times: 1_000 })
+    for (let pass = 1; pass <= 30; pass += 1) {
+      await ctx.signer.pass()
+      clock += UNSEEN_RETRY_MS
+    }
+    // `UNSEEN_TRIES` reports `UNSEEN_RETRY_MS` apart, then 6, 12 and 24 seconds after: 13 in 90 seconds.
+    expect(ctx.api.calls.filter(call => call.endsWith("/sign"))).toHaveLength(UNSEEN_TRIES + 3)
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toMatchObject({ transactions: [{ requestId: "tx-20", hash }] })
+  })
+
+  test("its hash taken, then let go by its chain, which refuses it for good: the next one on its chain is declined, and it's dropped as stale after a day", async () => {
+    let clock = Date.now()
+    const start = clock
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-21", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    expect(ctx.api.submissions.map(own => own.signature)).toEqual([hash])
+    // Let go by its chain, which refuses it since, its nonce free: Main's gas gone, or its fee cap under the base fee.
+    ctx.chains.evict({ hash })
+    ctx.chains.failNextBroadcasts({ times: 1_000_000 })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-22", accountId: ctx.mainId, transaction: approvalCall({ amount: 20_000_000n }) }),
+    })
+    // Unknown to its chain for a while only: the next one there waits for it.
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([])
+    // Unknown for `DROP_CONFIRM_MS`: the next one is declined, the browser's, its words naming no hash lebroker reads.
+    clock += DROP_CONFIRM_MS
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([{ requestId: "tx-22", reason: `${SignerRefusal.CHAIN_HELD} ${shortAddress({ address: hash })}` }])
+    const words = ctx.api.declines.flatMap(own => own.reason.split(/[^0-9a-zA-Z]/))
+    expect(words.filter(word => /^0x[0-9a-fA-F]{64}$/.test(word))).toEqual([])
+    // A day of passes a minute apart: read on chain and sent again less and less often, then dropped as stale.
+    const lookups = spyOn(ctx.chains, "lookup")
+    const sends = ctx.chains.broadcasts.length
+    while (clock - start < STALE_AFTER_MS) {
+      clock += 60_000
+      await ctx.signer.pass()
+    }
+    expect(lookups.mock.calls.length).toBeLessThanOrEqual(STALE_AFTER_MS / (30 * 60_000) + 6)
+    expect(ctx.chains.broadcasts.length - sends).toBeLessThanOrEqual(STALE_AFTER_MS / (30 * 60_000) + 6)
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.DROPPED)).toMatchObject([
+      { requestId: "tx-21", hash, cause: DropCause.STALE },
+    ])
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toMatchObject({ transactions: [] })
+    // Its chain free: the next one there is signed, and takes its nonce.
+    ctx.chains.failNextBroadcasts({ times: 0 })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-23", accountId: ctx.mainId, transaction: approvalCall({ amount: 30_000_000n }) }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toHaveLength(2)
+  })
+
+  test("its hash taken, unknown to its chain for a while, then sent again and taken: its chain is no longer held, the next one there waits", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-26", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    ctx.chains.evict({ hash })
+    ctx.chains.failNextBroadcasts({ times: 1_000_000 })
+    await ctx.signer.pass()
+    clock += DROP_CONFIRM_MS
+    await ctx.signer.pass()
+    // Its chain takes it again: it no longer holds its chain for nothing the chain knows.
+    ctx.chains.failNextBroadcasts({ times: 0 })
+    clock += 2 * LOOKUP_WAIT_FIRST_MS
+    await ctx.signer.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SENT)).toHaveLength(2)
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-27", accountId: ctx.mainId, transaction: approvalCall({ amount: 20_000_000n }) }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([])
+    expect(ctx.chains.signed).toHaveLength(1)
+  })
+
+  test("its hash taken, its chain taking it again and letting it go time and again: never dropped as stale", async () => {
+    let clock = Date.now()
+    const start = clock
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-28", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    // Let go before each read, taken again at each send: unknown at every read, a day and more.
+    while (clock - start <= STALE_AFTER_MS + DROP_CONFIRM_MS) {
+      ctx.chains.evict({ hash })
+      await ctx.signer.pass()
+      clock += 60_000
+    }
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.DROPPED)).toEqual([])
+    // Sent again at least once an hour, the reads up to 30 minutes apart.
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SENT).length).toBeGreaterThan(STALE_AFTER_MS / 3_600_000)
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toMatchObject({ transactions: [{ requestId: "tx-28", hash }] })
+  })
+
+  test("its hash taken while it waits to be mined, the next one on its chain waiting: read on chain less and less often, never declined", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-24", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-25", accountId: ctx.mainId, transaction: approvalCall({ amount: 20_000_000n }) }),
+    })
+    const lookups = spyOn(ctx.chains, "lookup")
+    const receipts = spyOn(ctx.chains, "receipt")
+    // An hour of passes 5 seconds apart, as while a request waits: its receipt read at each, its chain a minute after
+    // the first read, then twice as long after each: 0, 1, 3, 7, 15 and 31 minutes.
+    for (let pass = 1; pass <= 720; pass += 1) {
+      await ctx.signer.pass()
+      clock += 5_000
+    }
+    expect(lookups.mock.calls).toHaveLength(6)
+    expect(receipts.mock.calls).toHaveLength(720)
+    expect(ctx.api.declines).toEqual([])
+    // Mined: the next one goes.
+    ctx.chains.setReceipt({ hash, receipt: { reverted: false } })
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toHaveLength(2)
+  })
+
+  test("signing's failures and sending's are counted apart: two failed signatures and a failed send give nothing up", async () => {
+    const ctx = await setUp()
+    ctx.chains.failNextSigns({ times: MAX_SEND_ATTEMPTS - 1 })
+    ctx.chains.failNextBroadcasts({ times: MAX_SEND_ATTEMPTS - 1 })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-15", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    for (let pass = 1; pass <= 2 * MAX_SEND_ATTEMPTS - 1; pass += 1) {
+      await ctx.signer.pass()
+    }
+    expect(ctx.api.declines).toEqual([])
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.api.submissions.map(own => own.signature)).toEqual([ctx.chains.broadcasts[0] ?? "0x"])
+  })
+
+  test("every decline of a request it signed a transaction for names its hash: one lebroker lists in a shape it doesn't read too", async () => {
+    const ctx = await setUp()
+    ctx.api.failNextSign({ status: 503, error: "Unavailable" })
+    const asked = transactionRequest({ id: "tx-16", accountId: ctx.mainId, transaction: approvalCall() })
+    ctx.api.addRequest({ userId: ctx.user.id, request: asked })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    expect(ctx.api.submissions).toHaveLength(0)
+    // Listed again in a shape this signer doesn't read: declined so, its hash named all the same.
+    asked.state = SignatureRequestState.CANCELLED
+    ctx.api.addRawRequest({ userId: ctx.user.id, item: { ...asked, state: SignatureRequestState.WAITING, kind: FAKE_FUTURE_KIND } })
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([
+      { requestId: "tx-16", reason: `${SignerRefusal.UNREADABLE} kind:invalid_value ${DeclineNote.SIGNED_TRANSACTION} ${hash}` },
+    ])
+  })
+})
+
+describe("a decline's words", () => {
+  const hash = `0x${"ab".repeat(32)}` as const
+  const loneHalf = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+
+  test("are cut to what lebroker takes, a transaction's hash kept whole at their end", () => {
+    const words = declineWords({ reason: "x".repeat(2 * MAX_DECLINE_REASON), hash })
+    expect(words.length).toBeLessThanOrEqual(MAX_DECLINE_REASON)
+    expect(words.startsWith("xxx")).toBe(true)
+    expect(words.endsWith(` ${DeclineNote.SIGNED_TRANSACTION} ${hash}`)).toBe(true)
+    expect(declineWords({ reason: "x".repeat(2 * MAX_DECLINE_REASON), hash: undefined })).toBe("x".repeat(MAX_DECLINE_REASON))
+  })
+
+  test("are never cut inside a character that takes two UTF-16 units", () => {
+    const alone = declineWords({ reason: `${"x".repeat(MAX_DECLINE_REASON - 1)}😀y`, hash: undefined })
+    expect(alone).toBe("x".repeat(MAX_DECLINE_REASON - 1))
+    const note = ` ${DeclineNote.SIGNED_TRANSACTION} ${hash}`
+    const named = declineWords({ reason: `${"x".repeat(MAX_DECLINE_REASON - note.length - 1)}😀${"y".repeat(50)}`, hash })
+    expect(loneHalf.test(named)).toBe(false)
+    expect(named).toBe(`${"x".repeat(MAX_DECLINE_REASON - note.length - 1)}${note}`)
   })
 })

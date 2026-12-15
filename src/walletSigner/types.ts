@@ -6,10 +6,10 @@ import type { LoggedRequest, Logger } from "../log/types"
 import type { SignatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
 import type { AccountView, SharedAccountView } from "../lebroker/web/types"
 import type { ReadDepositAddress } from "../signableRequest/types"
-import type { SentTransactions } from "../sentTransactions/types"
+import type { SentTransaction, SentTransactions } from "../sentTransactions/types"
 import type { TransactionCall, WalletChains } from "../walletChains/types"
 import type { WalletKey } from "../wallets/wallets"
-import type { FailedStep, PassOutcome, ReadSubject } from "./enums"
+import type { DropCause, FailedStep, PassOutcome, ReadSubject } from "./enums"
 
 type EveryProps = { ms: number; run: () => void }
 
@@ -71,10 +71,27 @@ type HandleProps = {
   agentNames: AgentNames
   /** The chains where a transaction this signer sent isn't mined yet: the next one there waits. Added to as one is sent. */
   busy: Set<number>
+  /** The chains held by a kept transaction they don't know, for a while now: its hash. The next one there is declined. */
+  heldBy: ReadonlyMap<number, Hex>
 }
 
 /** A request's transaction, as the allowlist accepted it, and the chains where one sent before isn't mined yet. */
-type TransactionOfProps = { request: SignatureRequestView; transaction: TransactionCall; logged: LoggedRequest; busy: Set<number> }
+type TransactionOfProps = {
+  request: SignatureRequestView
+  transaction: TransactionCall
+  logged: LoggedRequest
+  busy: Set<number>
+  heldBy: ReadonlyMap<number, Hex>
+}
+
+/** The chains a kept transaction holds after a pass's reads (`busy`), and those held by one they don't know (`heldBy`). */
+type HeldChains = { busy: Set<number>; heldBy: Map<number, Hex> }
+
+/** A request whose kept transaction's reads are forgotten: what was learned of it on chain, and when to read it next. */
+type ForgetFollowingProps = { id: string }
+
+/** The number of tries so far, and the first and longest wait: twice as long after each try. */
+type DoublingWaitProps = { tries: number; first: number; max: number }
 
 /** `step`: signing the transaction, or sending it to its chain. */
 type FailedTransactionProps = { id: string; error: unknown; logged: LoggedRequest; step: FailedStep }
@@ -87,6 +104,12 @@ type WaitsStillProps = { id: string }
 /** The requests lebroker lists as waiting now, by id. */
 type FollowSentProps = { waiting: ReadonlySet<string> }
 
+/** A kept transaction whose hash no pass of a waiting request reports: given up on, or no longer listed to this signer. */
+type KeptProps = { kept: SentTransaction; logged: LoggedRequest }
+
+/** A kept transaction read as never to be mined nor sent, and why. */
+type DropConfirmedProps = KeptProps & { cause: DropCause }
+
 /**
  * The entries as the service lists them; the wallet's own address, the Main each must name and be signed by; and the
  * deployment's host, which each must name.
@@ -97,6 +120,14 @@ type AsksAddressBookEntryProps = { request: SignatureRequestView }
 
 /** `reason`: the allowlist's refusal, or this signer's. `logged`: the request as the logs name it. */
 type DeclineProps = { id: string; reason: string; logged: LoggedRequest }
+
+/** `reason`: why it's declined. `hash`: the transaction this signer signed for the request, kept in its record; none else. */
+type DeclineWordsProps = { reason: string; hash: Hex | undefined }
+
+type CutTextProps = { text: string; max: number }
+
+/** What reporting a kept transaction's hash again threw; null when lebroker took it. */
+type KeptAnswerOfProps = { error: unknown }
 
 /** The requests that didn't read, as the service listed them. */
 type DeclineUnreadableProps = { unreadable: readonly UnreadableRequest[] }
@@ -178,12 +209,18 @@ export type {
   CreateKeptReadsProps,
   CreateLighterAccountsReaderProps,
   CreateWalletSignerProps,
+  CutTextProps,
   DeclineProps,
   DeclineUnreadableProps,
+  DeclineWordsProps,
+  DoublingWaitProps,
+  DropConfirmedProps,
   FailedTransactionProps,
   FollowSentProps,
   DepositAddressReader,
   GiveUpProps,
+  KeptAnswerOfProps,
+  KeptProps,
   KeptReadFailureProps,
   KeptReadProps,
   KeptReads,
@@ -191,6 +228,7 @@ export type {
   LogReadFailedProps,
   LogUnreadableAccountsProps,
   ForgetProps,
+  ForgetFollowingProps,
   NoteRateLimitProps,
   OnReadFailure,
   OutcomeOfProps,
@@ -206,6 +244,7 @@ export type {
   ErrorTextProps,
   EveryProps,
   HandleProps,
+  HeldChains,
   SleepProps,
   Timers,
   VerifiedEntriesProps,
