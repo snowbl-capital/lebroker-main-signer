@@ -46,8 +46,8 @@ const RECIPIENT: PolicyDecision = { allowed: false, refusal: Refusal.RELAY_BRIDG
  * Whom a move the key pays may deliver to: the key's own address, which is its own wallet or, on a venue, its own
  * account there; or a Bybit or Binance deposit address Main signed for its account, as a wallet delivery on the chain
  * Main signed it for, in the USDC its venue credits there (`DEPOSIT_PROOF_TOKENS`), as a LaMarge take into it may,
- * with no refund paid to it: the venue would credit neither another token nor a
- * refund. The bridge names no venue, so the proof's own is the one paid: either is the account's. Or,
+ * with no refund paid to it but there in that USDC, Relay's last refund, which the venue credits as it credits the
+ * delivery: it would credit no other token. The bridge names no venue, so the proof's own is the one paid: either is the account's. Or,
  * for a move into Lighter, the payer's own Lighter account, by the index LaMarge names it, as Lighter itself reports its
  * owner to the signing side (`lighterOwners`), with no refund paid to that index but on Lighter itself, where Relay
  * refunds it as it delivers to it. Any other address or Lighter account is refused.
