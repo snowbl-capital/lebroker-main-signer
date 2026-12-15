@@ -75,12 +75,23 @@ enum SignerRefusal {
   SIGN_FAILED = "This signer couldn't sign this request, so it's yours to sign or not in your browser.",
   /** lebroker refused the signature, or failed to take it time and again: its words follow. */
   SEND_REFUSED = "lebroker didn't take this signer's signature, so it's yours to sign or not in your browser:",
-  /** Main's transaction couldn't be signed or reach its chain, time and again: nothing was sent. */
+  /** Main's transaction couldn't be signed, time and again (its nonce, gas or fees unread): nothing was sent. */
   TRANSACTION_FAILED = "This signer couldn't send this transaction, so it's yours to send in your wallet: nothing was sent.",
+  /**
+   * Main's transaction signed, then sent to its chain time and again without its RPC saying it took it or knows it: it
+   * may have reached its chain all the same. Its hash follows, which keeps its send this signer's on lebroker.
+   */
+  SENT_UNCONFIRMED = "This signer tried to send this transaction, but couldn't tell whether its chain took it: check it on chain before you send another. Hash:",
   /** lebroker didn't take the hash of a transaction this signer sent: the hash, then lebroker's words, follow. */
   SENT_UNTAKEN = "This signer sent this transaction, but lebroker didn't take its hash: check it on chain before you send another. Hash:",
   /** The chain reverted the transaction this signer sent: nothing moved. Its hash follows. */
   REVERTED = "This signer's transaction failed on chain: nothing was moved. Sign it again in your browser to retry. Hash:",
+}
+
+/** What a decline's words gain where they don't name the hash of the transaction this signer signed for the request. */
+enum DeclineNote {
+  /** Its hash follows: lebroker keeps its send this signer's while its chain doesn't show it reverted. */
+  SIGNED_TRANSACTION = "This signer signed its transaction and may have sent it: check it on chain before you send another. Hash:",
 }
 
 /** What a log line says was signed, where it's no allowlist's summary. */
@@ -89,4 +100,4 @@ enum SignerAction {
   SENT_BEFORE = "Main's transaction, sent already",
 }
 
-export { FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal }
+export { DeclineNote, FailedStep, HttpStatus, PassOutcome, ReadFailure, ReadSubject, SignerAction, SignerRefusal }

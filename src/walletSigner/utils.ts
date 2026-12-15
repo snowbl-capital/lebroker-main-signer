@@ -22,12 +22,13 @@ import {
   LIGHTER_READS,
   MAX_DECLINE_REASON,
 } from "./constants"
-import { HttpStatus, SignerRefusal } from "./enums"
+import { DeclineNote, HttpStatus, SignerRefusal } from "./enums"
 import type {
   AsksAddressBookEntryProps,
   CreateDepositAddressReaderProps,
   CreateKeptReadsProps,
   CreateLighterAccountsReaderProps,
+  DeclineWordsProps,
   DepositAddressReader,
   ErrorTextProps,
   KeptReads,
@@ -191,6 +192,20 @@ function unreadableReason({ issues }: UnreadableReasonProps): string {
   return `${SignerRefusal.UNREADABLE} ${issuesText({ issues })}`.slice(0, MAX_DECLINE_REASON)
 }
 
+/**
+ * A decline's words as lebroker takes them, cut to `MAX_DECLINE_REASON`. Where this signer signed a transaction for the
+ * request, they name its hash, whole, whatever the reason: it may have reached its chain, and lebroker then keeps its
+ * send this signer's, so no window sends a second, while its chain doesn't show it reverted.
+ */
+function declineWords({ reason, hash }: DeclineWordsProps): string {
+  const words = reason.slice(0, MAX_DECLINE_REASON)
+  if (hash === undefined || words.includes(hash)) {
+    return words
+  }
+  const named = ` ${DeclineNote.SIGNED_TRANSACTION} ${hash}`
+  return `${reason.slice(0, MAX_DECLINE_REASON - named.length)}${named}`
+}
+
 const runtimeTimers: Timers = {
   every: ({ ms, run }) => {
     const interval = setInterval(run, ms)
@@ -217,6 +232,7 @@ export {
   createDepositAddressReader,
   createKeptReads,
   createLighterAccountsReader,
+  declineWords,
   errorText,
   runtimeTimers,
   statusOf,

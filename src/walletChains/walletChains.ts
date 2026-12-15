@@ -69,6 +69,7 @@ function createWalletChains({ account, rpcUrls }: CreateWalletChainsProps): Wall
           () => true,
           () => false,
         )
+        // Neither said: refused, or the RPC failed, perhaps once the chain took it. Its hash stays its request's answer.
         if (!known) {
           throw error
         }

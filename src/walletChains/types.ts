@@ -34,7 +34,10 @@ type WalletChains = {
    * no value. Rejects with a `ChainRefusal` for no RPC, or not gas enough; with the RPC's error otherwise.
    */
   sign: (props: TransactionCall) => Promise<SignedTransaction>
-  /** Sends a signed transaction, as it is; resolves when the chain took it, or already knew it. */
+  /**
+   * Sends a signed transaction, as it is; resolves when the chain took it, or already knew it. Rejects when the RPC
+   * says neither, refusing it or failing: it may have reached its chain all the same, so it's never taken as unsent.
+   */
   broadcast: (props: BroadcastProps) => Promise<void>
   /** A sent transaction's receipt; null while it isn't mined. Rejects when the chain can't be read. */
   receipt: (props: ReceiptProps) => Promise<ReceiptRead | null>

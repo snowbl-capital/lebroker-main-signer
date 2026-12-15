@@ -64,7 +64,7 @@ import {
   RATE_LIMIT_BACKOFF_MAX_MS,
   RATE_LIMIT_BACKOFF_MS,
 } from "./constants"
-import { FailedStep, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
+import { DeclineNote, FailedStep, ReadFailure, ReadSubject, SignerRefusal } from "./enums"
 import { createWalletSigner } from "./walletSigner"
 
 const AGENT = privateKeyToAccount(generatePrivateKey()).address
@@ -1739,5 +1739,92 @@ describe("a transaction Main's wallet is asked to send", () => {
     await ctx.signer.pass()
     expect(ctx.logs.read().filter(line => line.event === LogEvent.REVERTED)).toMatchObject([{ requestId: "tx-9", hash: reverted }])
     expect(ctx.chains.signed).toHaveLength(2)
+  })
+
+  test("sent while its RPC is down, it's left to the browser naming its hash, kept, and sent again as signed once the RPC answers", async () => {
+    const ctx = await setUp()
+    ctx.chains.failNextBroadcasts({ times: MAX_SEND_ATTEMPTS })
+    const asked = transactionRequest({ id: "tx-10", accountId: ctx.mainId, transaction: approvalCall() })
+    ctx.api.addRequest({ userId: ctx.user.id, request: asked })
+    for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt += 1) {
+      await ctx.signer.pass()
+    }
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    // Signed once, and sent as signed each time: its chain may have taken it, though its RPC failed.
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.chains.broadcasts).toEqual(Array.from({ length: MAX_SEND_ATTEMPTS }, () => hash))
+    expect(ctx.api.submissions).toHaveLength(0)
+    // Its hash named, lebroker keeps its send this signer's: no window sends a second.
+    expect(ctx.api.declines).toEqual([{ requestId: "tx-10", reason: `${SignerRefusal.SENT_UNCONFIRMED} ${hash}` }])
+    expect(ctx.logs.read().filter(line => line.step === FailedStep.BROADCAST)).toMatchObject([
+      { requestId: "tx-10", hash, attempt: 1, retry: true },
+      { requestId: "tx-10", hash, attempt: 2, retry: true },
+      { requestId: "tx-10", hash, attempt: 3, retry: false },
+    ])
+    // Never dropped from the record on its RPC's failures alone.
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toMatchObject({ transactions: [{ requestId: "tx-10", hash }] })
+
+    // Its RPC answers again: the same transaction is sent, once, never signed afresh, and the decline isn't told twice.
+    await ctx.signer.pass()
+    await ctx.signer.pass()
+    expect(ctx.chains.signed).toHaveLength(1)
+    expect(ctx.chains.broadcasts).toEqual(Array.from({ length: MAX_SEND_ATTEMPTS + 1 }, () => hash))
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SENT)).toMatchObject([{ requestId: "tx-10", hash }])
+    expect(ctx.api.declines).toHaveLength(1)
+
+    // Mined, its request no longer waiting: dropped from the record.
+    ctx.chains.setReceipt({ hash, receipt: { reverted: false } })
+    asked.state = SignatureRequestState.CANCELLED
+    await ctx.signer.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.MINED)).toMatchObject([{ requestId: "tx-10", hash }])
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toEqual({ transactions: [] })
+  })
+
+  test("declined while its RPC was down, it's sent again as signed after a restart, though lebroker no longer lists it to the signer", async () => {
+    const ctx = await setUp()
+    ctx.chains.failNextBroadcasts({ times: MAX_SEND_ATTEMPTS })
+    const asked = transactionRequest({ id: "tx-11", accountId: ctx.mainId, transaction: approvalCall() })
+    ctx.api.addRequest({ userId: ctx.user.id, request: asked })
+    for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt += 1) {
+      await ctx.signer.pass()
+    }
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    expect(ctx.api.declines).toEqual([{ requestId: "tx-11", reason: `${SignerRefusal.SENT_UNCONFIRMED} ${hash}` }])
+    // lebroker lists its signer no transaction it declined.
+    asked.state = SignatureRequestState.CANCELLED
+    const chains = fakeChains()
+    const restarted = createWalletSigner({
+      wallet: ctx.wallet,
+      client: createApiClient({ baseUrl: ctx.api.url, wallet: ctx.wallet, chainId: null, log: ctx.logs.log }),
+      chainId: null,
+      appOrigin: ctx.api.url.origin,
+      record: await openAddressBookRecord({ path: ctx.recordPath, deployment: ctx.deployment }),
+      chains,
+      sent: await openSentTransactions({ path: ctx.sentPath }),
+      log: ctx.logs.log,
+      timers: manualTimers(),
+    })
+    await restarted.pass()
+    await restarted.pass()
+    expect(chains.signed).toHaveLength(0)
+    expect(chains.broadcasts).toEqual([hash])
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toMatchObject({ transactions: [{ requestId: "tx-11", hash }] })
+  })
+
+  test("every decline of a request it signed a transaction for names its hash: one lebroker lists in a shape it doesn't read too", async () => {
+    const ctx = await setUp()
+    ctx.api.failNextSign({ status: 503, error: "Unavailable" })
+    const asked = transactionRequest({ id: "tx-12", accountId: ctx.mainId, transaction: approvalCall() })
+    ctx.api.addRequest({ userId: ctx.user.id, request: asked })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    expect(ctx.api.submissions).toHaveLength(0)
+    // Listed again in a shape this signer doesn't read: declined so, its hash named all the same.
+    asked.state = SignatureRequestState.CANCELLED
+    ctx.api.addRawRequest({ userId: ctx.user.id, item: { ...asked, state: SignatureRequestState.WAITING, kind: FAKE_FUTURE_KIND } })
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([
+      { requestId: "tx-12", reason: `${SignerRefusal.UNREADABLE} kind:invalid_value ${DeclineNote.SIGNED_TRANSACTION} ${hash}` },
+    ])
   })
 })

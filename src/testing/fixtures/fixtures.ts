@@ -284,7 +284,7 @@ function manualTimers(): ManualTimers {
 
 /**
  * Main's wallet on its chains, for tests: each transaction "signed" as its call's bytes, its hash theirs, and "sent" by
- * being noted; a receipt is none until a test sets it.
+ * being noted, each time it's sent, though its RPC fails; a receipt is none until a test sets it.
  */
 function fakeChains(): FakeChains {
   const signed: TransactionCall[] = []
@@ -293,6 +293,7 @@ function fakeChains(): FakeChains {
   let refusal: ChainRefusalReason | null = null
   let receiptOnSign: ReceiptRead | null = null
   let failuresLeft = 0
+  let broadcastFailuresLeft = 0
   return {
     signed,
     broadcasts,
@@ -301,6 +302,9 @@ function fakeChains(): FakeChains {
     },
     failNextSigns: ({ times }) => {
       failuresLeft = times
+    },
+    failNextBroadcasts: ({ times }) => {
+      broadcastFailuresLeft = times
     },
     setReceipt: ({ hash, receipt }) => {
       receipts.set(hash, receipt)
@@ -324,6 +328,10 @@ function fakeChains(): FakeChains {
     },
     broadcast: ({ hash }) => {
       broadcasts.push(hash)
+      if (broadcastFailuresLeft > 0) {
+        broadcastFailuresLeft -= 1
+        return Promise.reject(new Error("The RPC didn't answer"))
+      }
       return Promise.resolve()
     },
     receipt: ({ hash }) => Promise.resolve(receipts.get(hash) ?? null),

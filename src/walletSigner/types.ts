@@ -6,7 +6,7 @@ import type { LoggedRequest, Logger } from "../log/types"
 import type { SignatureRequestView } from "../lebroker/web/hooks/signatureRequests/useSignatureRequestsQueryList/types"
 import type { AccountView, SharedAccountView } from "../lebroker/web/types"
 import type { ReadDepositAddress } from "../signableRequest/types"
-import type { SentTransactions } from "../sentTransactions/types"
+import type { SentTransaction, SentTransactions } from "../sentTransactions/types"
 import type { TransactionCall, WalletChains } from "../walletChains/types"
 import type { WalletKey } from "../wallets/wallets"
 import type { FailedStep, PassOutcome, ReadSubject } from "./enums"
@@ -87,6 +87,9 @@ type WaitsStillProps = { id: string }
 /** The requests lebroker lists as waiting now, by id. */
 type FollowSentProps = { waiting: ReadonlySet<string> }
 
+/** A transaction kept in the record, not mined, that no pass sends: sent again as signed. */
+type SendAgainProps = { kept: SentTransaction; logged: LoggedRequest }
+
 /**
  * The entries as the service lists them; the wallet's own address, the Main each must name and be signed by; and the
  * deployment's host, which each must name.
@@ -97,6 +100,9 @@ type AsksAddressBookEntryProps = { request: SignatureRequestView }
 
 /** `reason`: the allowlist's refusal, or this signer's. `logged`: the request as the logs name it. */
 type DeclineProps = { id: string; reason: string; logged: LoggedRequest }
+
+/** `reason`: why it's declined. `hash`: the transaction this signer signed for the request, kept in its record; none else. */
+type DeclineWordsProps = { reason: string; hash: Hex | undefined }
 
 /** The requests that didn't read, as the service listed them. */
 type DeclineUnreadableProps = { unreadable: readonly UnreadableRequest[] }
@@ -180,6 +186,7 @@ export type {
   CreateWalletSignerProps,
   DeclineProps,
   DeclineUnreadableProps,
+  DeclineWordsProps,
   FailedTransactionProps,
   FollowSentProps,
   DepositAddressReader,
@@ -199,6 +206,7 @@ export type {
   WaitsStillProps,
   ReadFailureProps,
   RequestReadProps,
+  SendAgainProps,
   StatusOfProps,
   StillWaitsProps,
   TransientStatusProps,
