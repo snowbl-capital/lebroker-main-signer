@@ -71,10 +71,27 @@ type HandleProps = {
   agentNames: AgentNames
   /** The chains where a transaction this signer sent isn't mined yet: the next one there waits. Added to as one is sent. */
   busy: Set<number>
+  /** The chains held by a kept transaction they don't know, for a while now: its hash. The next one there is declined. */
+  heldBy: ReadonlyMap<number, Hex>
 }
 
 /** A request's transaction, as the allowlist accepted it, and the chains where one sent before isn't mined yet. */
-type TransactionOfProps = { request: SignatureRequestView; transaction: TransactionCall; logged: LoggedRequest; busy: Set<number> }
+type TransactionOfProps = {
+  request: SignatureRequestView
+  transaction: TransactionCall
+  logged: LoggedRequest
+  busy: Set<number>
+  heldBy: ReadonlyMap<number, Hex>
+}
+
+/** The chains a kept transaction holds after a pass's reads (`busy`), and those held by one they don't know (`heldBy`). */
+type HeldChains = { busy: Set<number>; heldBy: Map<number, Hex> }
+
+/** A request whose kept transaction's reads are forgotten: what was learned of it on chain, and when to read it next. */
+type ForgetFollowingProps = { id: string }
+
+/** The number of tries so far, and the first and longest wait: twice as long after each try. */
+type DoublingWaitProps = { tries: number; first: number; max: number }
 
 /** `step`: signing the transaction, or sending it to its chain. */
 type FailedTransactionProps = { id: string; error: unknown; logged: LoggedRequest; step: FailedStep }
@@ -196,6 +213,7 @@ export type {
   DeclineProps,
   DeclineUnreadableProps,
   DeclineWordsProps,
+  DoublingWaitProps,
   DropConfirmedProps,
   FailedTransactionProps,
   FollowSentProps,
@@ -210,6 +228,7 @@ export type {
   LogReadFailedProps,
   LogUnreadableAccountsProps,
   ForgetProps,
+  ForgetFollowingProps,
   NoteRateLimitProps,
   OnReadFailure,
   OutcomeOfProps,
@@ -225,6 +244,7 @@ export type {
   ErrorTextProps,
   EveryProps,
   HandleProps,
+  HeldChains,
   SleepProps,
   Timers,
   VerifiedEntriesProps,

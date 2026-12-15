@@ -35,6 +35,7 @@ import type {
   CutTextProps,
   DeclineWordsProps,
   DepositAddressReader,
+  DoublingWaitProps,
   ErrorTextProps,
   KeptAnswerOfProps,
   KeptReads,
@@ -240,6 +241,11 @@ function keptAnswerOf({ error }: KeptAnswerOfProps): KeptAnswer {
   return code !== null && FINAL_REFUSALS.has(code) ? KeptAnswer.FINAL : KeptAnswer.LATER
 }
 
+/** How long to wait after `tries` tries: `first` after the first, twice as long after each, never more than `max`. */
+function doublingWait({ tries, first, max }: DoublingWaitProps): number {
+  return Math.min(first * 2 ** (tries - 1), max)
+}
+
 const runtimeTimers: Timers = {
   every: ({ ms, run }) => {
     const interval = setInterval(run, ms)
@@ -268,6 +274,7 @@ export {
   createLighterAccountsReader,
   cutText,
   declineWords,
+  doublingWait,
   errorText,
   keptAnswerOf,
   runtimeTimers,

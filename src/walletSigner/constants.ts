@@ -89,6 +89,21 @@ const RESEND_WAIT_FIRST_MS = 60_000
 const RESEND_WAIT_MAX_MS = 1_800_000
 
 /**
+ * A kept transaction no pass sends, read pending or unknown on its chain: read again no sooner than this after, in ms,
+ * twice as long after each such read, up to the most. Its receipt is still read at each pass, so a mined one is seen
+ * at once.
+ */
+const LOOKUP_WAIT_FIRST_MS = 60_000
+const LOOKUP_WAIT_MAX_MS = 1_800_000
+
+/**
+ * How long a kept transaction may read unknown to its chain, its nonce free, before it leaves the record, in ms: its
+ * chain refuses it for good (its fee cap under the base fee, Main's gas gone). The next transaction there takes its
+ * nonce, so the two can't both land.
+ */
+const STALE_AFTER_MS = 86_400_000
+
+/**
  * How long a venue's deposit address for the wallet is kept once read, in ms: a pass every few seconds would otherwise
  * call the venue each time, well past what its rate limit allows. Short, as the address is read just before signing.
  */
@@ -127,6 +142,8 @@ export {
   LIGHTER_ACCOUNTS_CACHE_MS,
   LIGHTER_ACCOUNTS_PAUSE_MS,
   LIGHTER_READS,
+  LOOKUP_WAIT_FIRST_MS,
+  LOOKUP_WAIT_MAX_MS,
   MAX_BLIND_PASSES,
   MAX_DECLINE_REASON,
   MAX_SEND_ATTEMPTS,
@@ -139,6 +156,7 @@ export {
   SAFETY_POLL_MS,
   SETTLED_STATUSES,
   SIGNATURE_REQUESTS_EVENT,
+  STALE_AFTER_MS,
   STREAM_RETRY_FIRST_MS,
   STREAM_RETRY_MAX_MS,
   UNKNOWN_KIND,

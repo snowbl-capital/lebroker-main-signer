@@ -89,6 +89,12 @@ enum SignerRefusal {
   SENT_UNTAKEN = "This signer sent this transaction, but lebroker didn't take its hash: check it on chain before you send another. Hash:",
   /** The chain reverted the transaction this signer sent: nothing moved. Its hash follows. */
   REVERTED = "This signer's transaction failed on chain: nothing was moved. Sign it again in your browser to retry. Hash:",
+  /**
+   * Main's transaction for another request, on the same chain, is unknown to its chain for a while, its nonce free: the
+   * next one there waits for it, so this request is the browser's rather than left to lapse. Nothing was signed for it,
+   * so its words name no hash: the earlier transaction's follows, cut short (`shortAddress`), never whole.
+   */
+  CHAIN_HELD = "An earlier transaction from Main on this chain isn't through yet, so this signer sends nothing more there: it's yours to send in your wallet. Earlier transaction:",
 }
 
 /** What a decline's words gain where they don't name the hash of the transaction this signer signed for the request. */
@@ -134,6 +140,8 @@ enum DropCause {
   NONCE_USED = "nonce-used",
   /** lebroker settled its request, or another wallet answers it: nothing sends it any more. */
   SETTLED = "settled",
+  /** Its chain didn't know it for `STALE_AFTER_MS`, its nonce still free: its chain refuses it for good. */
+  STALE = "stale",
 }
 
 /** What a log line says was signed, where it's no allowlist's summary. */
