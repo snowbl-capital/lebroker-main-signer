@@ -746,7 +746,10 @@ function createWalletSigner({
     return answer
   }
 
-  /** Sends a kept transaction again, exactly as Main's key signed it, never signed afresh: a chain that has it knows it. */
+  /**
+   * Sends a kept transaction again, exactly as Main's key signed it, never signed afresh: a chain that has it knows it.
+   * Taken or known there, what was read of it as unknown is forgotten.
+   */
   async function sendAgain({ kept, logged }: KeptProps): Promise<void> {
     try {
       await chains.broadcast(kept)
@@ -760,6 +763,11 @@ function createWalletSigner({
       return
     }
     broadcast.add(kept.requestId)
+    // Its chain took it again, or knew it: unknown there, it's counted afresh, and holds its chain for nothing it knows no
+    // more.
+    unknownSince.delete(kept.requestId)
+    stuck.delete(kept.requestId)
+    dropSince.delete(kept.requestId)
     log({ event: LogEvent.SENT, wallet: wallet.info, request: logged, fields: { hash: kept.hash, chainId: kept.chainId } })
   }
 

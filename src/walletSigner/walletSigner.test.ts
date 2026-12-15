@@ -2020,6 +2020,56 @@ describe("a transaction Main's wallet is asked to send", () => {
     expect(ctx.chains.signed).toHaveLength(2)
   })
 
+  test("its hash taken, unknown to its chain for a while, then sent again and taken: its chain is no longer held, the next one there waits", async () => {
+    let clock = Date.now()
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-26", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    ctx.chains.evict({ hash })
+    ctx.chains.failNextBroadcasts({ times: 1_000_000 })
+    await ctx.signer.pass()
+    clock += DROP_CONFIRM_MS
+    await ctx.signer.pass()
+    // Its chain takes it again: it no longer holds its chain for nothing the chain knows.
+    ctx.chains.failNextBroadcasts({ times: 0 })
+    clock += 2 * LOOKUP_WAIT_FIRST_MS
+    await ctx.signer.pass()
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SENT)).toHaveLength(2)
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-27", accountId: ctx.mainId, transaction: approvalCall({ amount: 20_000_000n }) }),
+    })
+    await ctx.signer.pass()
+    expect(ctx.api.declines).toEqual([])
+    expect(ctx.chains.signed).toHaveLength(1)
+  })
+
+  test("its hash taken, its chain taking it again and letting it go time and again: never dropped as stale", async () => {
+    let clock = Date.now()
+    const start = clock
+    const ctx = await setUp({ now: () => clock })
+    ctx.api.addRequest({
+      userId: ctx.user.id,
+      request: transactionRequest({ id: "tx-28", accountId: ctx.mainId, transaction: approvalCall() }),
+    })
+    await ctx.signer.pass()
+    const hash = ctx.chains.broadcasts[0] ?? "0x"
+    // Let go before each read, taken again at each send: unknown at every read, a day and more.
+    while (clock - start <= STALE_AFTER_MS + DROP_CONFIRM_MS) {
+      ctx.chains.evict({ hash })
+      await ctx.signer.pass()
+      clock += 60_000
+    }
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.DROPPED)).toEqual([])
+    // Sent again at least once an hour, the reads up to 30 minutes apart.
+    expect(ctx.logs.read().filter(line => line.event === LogEvent.SENT).length).toBeGreaterThan(STALE_AFTER_MS / 3_600_000)
+    expect(JSON.parse(await readFile(ctx.sentPath, "utf8"))).toMatchObject({ transactions: [{ requestId: "tx-28", hash }] })
+  })
+
   test("its hash taken while it waits to be mined, the next one on its chain waiting: read on chain less and less often, never declined", async () => {
     let clock = Date.now()
     const ctx = await setUp({ now: () => clock })
