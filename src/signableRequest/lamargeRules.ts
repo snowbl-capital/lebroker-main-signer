@@ -5,6 +5,7 @@ import {
   USDC_ASSET,
   asterTransfer,
   checkAsterApproval,
+  checkAsterRequest,
   checkAsterTakeIntent,
   checkEscrowTyped,
   checkLighterTakeIntent,
@@ -25,6 +26,7 @@ import {
 } from "@lamarge/sdk/protocol"
 import { EIP712_DOMAIN, SignaturePayloadKind, SignatureRequestReason } from "../lebroker/accounts/model"
 import { shortAddress } from "../lebroker/core/model"
+import { asterWithdrawalEnvelope } from "../lebroker/venues/model"
 import {
   LAMARGE_SIGNED_VENUES,
   LIGHTER_REGISTRATION_MESSAGE,
@@ -47,8 +49,6 @@ import type {
   AttestedDeliveryProps,
   ChainOfProps,
   DeliveryVenueProps,
-  DeploymentOfProps,
-  LaMargeDeploymentPins,
   KeepsValueProps,
   LaMargeMessageRuleProps,
   LaMargeSendRuleProps,
@@ -71,6 +71,7 @@ import type {
 import {
   chainOf,
   deploymentEscrows,
+  deploymentOf,
   feeNamedFills,
   hexIndex,
   isAddress,
@@ -161,15 +162,6 @@ function send({ typedData, user, accounts, approvedRecipients, now, request, sen
     chainId: typed.domain.chainId,
     payees: [{ address: text({ value: to.address }), kind: PayeeKind.ACCOUNT, name: to.name }],
   }
-}
-
-/**
- * The LaMarge deployment the request says it's for, among those Main signs for: what Main's sign-in and an Aster
- * agent's approval are held to, never another deployment's.
- */
-function deploymentOf({ lamarge }: DeploymentOfProps): LaMargeDeploymentPins {
-  const own = LAMARGE_DEPLOYMENTS.find(known => known.appOrigin === lamarge?.appOrigin)
-  return own ?? refuse({ refusal: SignableRefusal.UNKNOWN_DEPLOYMENT })
 }
 
 /** The LaMarge venue lebroker trades whose chain is `chainId` (`LAMARGE_SIGNED_VENUES`); refused for any other chain. */
@@ -490,13 +482,22 @@ function lighterTake({ read, message, user, take, now, request, lamarge, atteste
   }
 }
 
-/** Aster: a take's payment to its maker, or the approval of LaMarge's agent, which never withdraws. */
+/**
+ * Aster: a take's payment to its maker, the approval of LaMarge's agent, which never withdraws, or the envelope Aster
+ * relays a move's withdrawal to Main's own wallet in, which Main signs after the withdrawal itself.
+ */
 function asterMessage({ typed, ...props }: LaMargeTypedProps): SignSummary {
   const aster = CHAINS[LaMargeWord.ASTER] ?? refuse({ refusal: SignableRefusal.UNKNOWN_VENUE })
-  if (typed.domain.chainId !== aster.id) {
+  const message = text({ value: typed.message.msg })
+  const chainId = typed.domain.chainId
+  if (asterWithdrawalEnvelope({ msg: message, account: props.user.address, chainId })) {
+    laMargeCheck({ check: () => checkAsterRequest(typed, chainId) })
+    const amount = new URLSearchParams(message).get(LaMargeWord.AMOUNT) ?? ""
+    return { action: SignSummaryText.LAMARGE_ASTER_ENVELOPE, lines: [{ label: SignSummaryLabel.AMOUNT, value: amount }], chainId }
+  }
+  if (chainId !== aster.id) {
     return asterTake({ ...props, typed })
   }
-  const message = text({ value: typed.message.msg })
   const nonce = new URLSearchParams(message).get("nonce") ?? ""
   // The agent's name the request's deployment goes by: approving the other's would revoke that deployment's agent.
   const agentName = deploymentOf({ lamarge: props.lamarge }).asterAgentName

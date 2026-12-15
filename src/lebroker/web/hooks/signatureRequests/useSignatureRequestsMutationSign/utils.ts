@@ -74,7 +74,7 @@ async function depositOwnerOf({ userId }: DepositOwnerOfProps): Promise<DepositO
 function lighterIndexesOf({ request }: LighterAccountsOfProps): number[] {
   const payload = request.payload
   // A move's Relay bridge into Lighter, paying an account LaMarge names by its index.
-  if (request.kind === SignatureRequestKind.LAMARGE_MOVE && payload.kind !== SignaturePayloadKind.PERSONAL_MESSAGE) {
+  if (request.kind === SignatureRequestKind.LAMARGE_MOVE) {
     const index = bridgeLighterAccount({ bridge: payload.bridge })
     return index === undefined ? [] : [index]
   }

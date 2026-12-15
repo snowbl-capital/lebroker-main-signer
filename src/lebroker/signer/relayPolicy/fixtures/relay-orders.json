@@ -325,6 +325,59 @@
         "fees": []
       },
       "order_id": "0xbc7721bc95075753fa2de3eef1a92bfd755ce6c276da943e4bd33b2af7f741e8"
+    },
+    "lighter_to_hyperliquid": {
+      "order": {
+        "version": "v1",
+        "solverChainId": "base",
+        "solver": "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
+        "salt": "0xdc99a61be584c48c7e8b09ea291ee9d6c1e34247a5344b7468b819ad5bb25f9e",
+        "inputs": [
+          {
+            "payment": {
+              "chainId": "lighter",
+              "currency": "0",
+              "amount": "100000000",
+              "weight": "1"
+            },
+            "refunds": [
+              {
+                "chainId": "lighter",
+                "recipient": "3",
+                "currency": "0",
+                "minimumAmount": "0",
+                "deadline": 1797797885,
+                "extraData": "0x"
+              },
+              {
+                "chainId": "hyperliquid",
+                "recipient": "0x000000000000000000000000000000000000dEaD",
+                "currency": "0x00000000000000000000000000000000",
+                "minimumAmount": "0",
+                "deadline": 1797797885,
+                "extraData": "0x"
+              }
+            ]
+          }
+        ],
+        "output": {
+          "chainId": "hyperliquid",
+          "payments": [
+            {
+              "recipient": "0x000000000000000000000000000000000000dEaD",
+              "currency": "0x00000000000000000000000000000000",
+              "minimumAmount": "9788239800",
+              "expectedAmount": "9987999800"
+            }
+          ],
+          "calls": [],
+          "deadline": 1797797885,
+          "extraData": "0x"
+        },
+        "fees": []
+      },
+      "order_id": "0x9320a82920a82dc84dfbc43ae5cf44795c9ae45e3b430ec57e20bd1b158b7861",
+      "measured": "2026-12-13"
     }
   }
 }

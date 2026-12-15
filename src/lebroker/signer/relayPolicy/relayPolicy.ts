@@ -2,23 +2,28 @@ import {
   array,
   bridgeAuthorization,
   bridgeExpectation,
+  bridgeLighterTransfer,
   bridgeSendAsset,
   bridgeTransactions,
   checkBridgeNonce,
   checkBridgeOrder,
+  LIGHTER_MAX_TAKER_FEE,
   record,
   RELAY_WALLETS,
   relayEndpoint,
   same,
+  transferMessage,
 } from "@lamarge/sdk/protocol"
 import { SECOND_MS } from "../../core/model"
 import { digestOf } from "../digest/digest"
 import { Refusal, SignRequestKind } from "../enums"
+import { TRANSFER_MESSAGE } from "../lighterPolicy/constants"
+import { hexNumber } from "../lighterPolicy/lighterPolicy"
 import { relayBridge, signRequest } from "../schema"
 import type { PolicyDecision } from "../types"
 import { DEPOSIT_PROOF_TOKENS } from "../constants"
 import { LIGHTER_ACCOUNT_INDEX, LIGHTER_RELAY_CHAIN, MAX_BRIDGE_TOKENS } from "./constants"
-import { MoveVenue, RelayPrimaryType, RelaySide, SourceDex } from "./enums"
+import { BridgeProvider, MoveVenue, RelayPrimaryType, RelaySide, SourceDex } from "./enums"
 import type {
   BridgeCeilingProps,
   BridgeLighterAccountProps,
@@ -30,9 +35,11 @@ import type {
   ExpectedTypedProps,
   LighterAccountIndexProps,
   MainRelayCallProps,
+  MainRelayMessageProps,
   MainRelayTypedProps,
   OwnLighterAccountProps,
   RelayCallProps,
+  RelayLighterProps,
   RelaySignedProps,
   RelayTypedProps,
   SameTypedProps,
@@ -142,14 +149,19 @@ function bridgeCeiling({ from }: BridgeCeilingProps): bigint {
 
 /**
  * The bridge a request is for, checked as LaMarge's SDK checks it: a part of a move the key pays, to a recipient it may
- * pay, within the move's amount, and Relay's order matching what the move's terms rebuild (Relay's pinned solver and
- * contracts, the part's amount, refunds to the payer or the recipient only, the destination's token, its share of the
- * move's floor, the recipient or the account's destination calls). The terms are the host's; what any of them could
- * buy is a delivery to the key itself, to Main's own Bybit or to a Lighter account Lighter reports Main owns, at the
- * move's own floor.
+ * pay, within the move's amount, and its order matching what the move's terms rebuild. Relay's: its pinned solver and
+ * contracts, the part's amount, refunds to the payer or the recipient only (out of Lighter, on Lighter only to
+ * `payerAccount`, the account the transfer leaves from), the destination's token, its share of the move's floor, the
+ * origin's fee on top covered by it too, the recipient or the account's destination calls. Main's own signer signs no
+ * Circle's CCTP burn. The terms are the host's; what any of them could buy is a delivery to the key itself, to Main's
+ * own Bybit or to a Lighter account Lighter reports the payer owns, at the move's own floor.
  */
-function checkBridge({ bridge, payer, venueDeposit, now, lighterOwners }: CheckBridgeProps): CheckedBridge | PolicyDecision {
+function checkBridge({ bridge, payer, venueDeposit, now, lighterOwners, payerAccount }: CheckBridgeProps): CheckedBridge | PolicyDecision {
   if (bridge === undefined || !same(bridge.terms.payer, payer)) {
+    return NOT_ALLOWED
+  }
+  // Circle's CCTP burns aren't signed here: only Relay's bridges are.
+  if (bridge.provider !== undefined && bridge.provider !== BridgeProvider.RELAY) {
     return NOT_ALLOWED
   }
   if (!bridgeRecipient({ terms: bridge.terms, payer, venueDeposit, order: bridge.order, lighterOwners })) {
@@ -157,7 +169,8 @@ function checkBridge({ bridge, payer, venueDeposit, now, lighterOwners }: CheckB
   }
   try {
     const amountIn = BigInt(bridge.amountIn)
-    const expect = bridgeExpectation(bridge.terms, amountIn, bridge.fromWallet)
+    const originFee = BigInt(bridge.originFee ?? "0")
+    const expect = { ...bridgeExpectation(bridge.terms, amountIn, bridge.fromWallet, originFee), payerAccount }
     if (amountIn > BigInt(bridge.terms.amount_in) || amountIn > bridgeCeiling({ from: expect.from })) {
       return NOT_ALLOWED
     }
@@ -277,4 +290,56 @@ function mainRelayCall({ transaction, bridge, payer, venueDeposit, now, lighterO
   return relayCall({ request: { ...transaction, bridge: read.data }, payer, venueDeposit, now, lighterOwners })
 }
 
-export { bridgeLighterAccount, mainRelayCall, mainRelayTyped, relayBridge, relayCall, relayMapping, RelayPrimaryType, relaySend, SourceDex }
+/**
+ * A bridge out of Lighter: Lighter's owner message for the transfer LaMarge's key, at `apiKey`, the index the signing
+ * side pins, sends from the key's own Lighter account to Relay's pinned account, exactly as LaMarge's SDK rebuilds it for
+ * the checked order: the part, Lighter's fee the bridge names on top and at most Lighter's cap, its memo the order's id,
+ * on Lighter's chain. The order refunds on Lighter only to the account the transfer leaves from. Lighter takes the
+ * message only signed by that account's owner: one naming another's account moves nothing.
+ */
+function relayLighter({ message, bridge, payer, venueDeposit, now, lighterOwners, apiKey }: RelayLighterProps): PolicyDecision {
+  const read = TRANSFER_MESSAGE.exec(message)
+  const nonce = hexNumber({ hex: read?.[1] })
+  const from = hexNumber({ hex: read?.[2] })
+  if (read === null || nonce === undefined || from === undefined) {
+    return NOT_ALLOWED
+  }
+  const checked = checkBridge({ bridge, payer, venueDeposit, now, lighterOwners, payerAccount: String(from) })
+  if ("allowed" in checked) {
+    return checked
+  }
+  const fee = BigInt(bridge?.originFee ?? "0")
+  if (checked.expect.from.venue !== MoveVenue.LIGHTER || fee > LIGHTER_MAX_TAKER_FEE) {
+    return NOT_ALLOWED
+  }
+  try {
+    const transfer = bridgeLighterTransfer(checked.orderId, from, apiKey, nonce, checked.expect.amountIn, fee)
+    return transferMessage(transfer) === message ? ALLOWED : NOT_ALLOWED
+  } catch {
+    // A transfer the SDK wouldn't build is refused.
+    return NOT_ALLOWED
+  }
+}
+
+/** A bridge's transfer out of Lighter Main's own wallet is asked to sign, held to the same checks, Main the payer. */
+function mainRelayMessage({ message, bridge, payer, venueDeposit, now, lighterOwners, apiKey }: MainRelayMessageProps): PolicyDecision {
+  const read = relayBridge.safeParse(bridge)
+  if (!read.success) {
+    return NOT_ALLOWED
+  }
+  return relayLighter({ message, bridge: read.data, payer, venueDeposit, now, lighterOwners, apiKey })
+}
+
+export {
+  bridgeLighterAccount,
+  mainRelayCall,
+  mainRelayMessage,
+  mainRelayTyped,
+  relayBridge,
+  relayCall,
+  relayLighter,
+  relayMapping,
+  RelayPrimaryType,
+  relaySend,
+  SourceDex,
+}

@@ -125,6 +125,8 @@ const signaturePayload = z.discriminatedUnion("kind", [
     depositVenue: z.enum(VenueId).optional(),
     step: signatureStep.optional(),
     attestation: laMargeAttestation.optional(),
+    /** A LaMarge move's bridge out of Lighter the message's transfer to Relay pays, as the signer's schema reads it. */
+    bridge: z.unknown().optional(),
   }),
 ])
 

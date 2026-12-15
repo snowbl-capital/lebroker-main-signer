@@ -27,4 +27,14 @@ enum SourceDex {
   SPOT = "spot",
 }
 
-export { MoveVenue, RelayPrimaryType, RelaySide, SourceDex }
+/**
+ * A bridge's provider, as LaMarge names it: Relay, or Circle's CCTP attested at confirmation or at hard finality. The
+ * service names none for Relay's.
+ */
+enum BridgeProvider {
+  RELAY = "relay",
+  CCTP_FAST = "cctp_fast",
+  CCTP_STANDARD = "cctp_standard",
+}
+
+export { BridgeProvider, MoveVenue, RelayPrimaryType, RelaySide, SourceDex }

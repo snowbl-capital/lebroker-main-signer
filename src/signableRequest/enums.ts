@@ -80,6 +80,7 @@ enum SignSummaryText {
   LAMARGE_ASTER_TAKE = "Pay a LaMarge take inside Aster: the maker who fills it, from Main's Aster account",
   LAMARGE_LIGHTER_TAKE = "Pay a LaMarge take inside Lighter: the maker who fills it, from Main's Lighter account",
   LAMARGE_ASTER_AGENT = "Approve LaMarge's Aster agent to move Main's margin to Spot, never to withdraw",
+  LAMARGE_ASTER_ENVELOPE = "Let Aster pay out your withdrawal to Main's own wallet",
   LAMARGE_LIGHTER_KEY = "Register LaMarge's key on Main's Lighter account",
   LAMARGE_SIGN_IN = "Sign in to LaMarge with Main",
   LAMARGE_SEND = "Send funds from Main to one of your sub-accounts on the same venue, through LaMarge",
@@ -140,6 +141,8 @@ enum LaMargeWord {
   ACTION_TYPE = "Action",
   WITHDRAW_TYPE = "Withdraw",
   MESSAGE_TYPE = "Message",
+  /** The field of Aster's withdrawal envelope that names what it pays out. */
+  AMOUNT = "amount",
   SIGN_IN_LINE = " wants you to sign in with your Ethereum account:",
   NONCE_PREFIX = "Nonce: ",
   EXPIRES_PREFIX = "Expiration Time: ",
@@ -150,6 +153,7 @@ enum RelayAction {
   MAPPING = "Relay bridge: nonce mapping",
   SEND = "Relay bridge: send from Hyperliquid",
   CALL = "Relay bridge: approve or deposit",
+  LIGHTER = "Relay bridge: transfer from Lighter",
 }
 
 /** Who a request pays, as its checks read it from the request itself. */

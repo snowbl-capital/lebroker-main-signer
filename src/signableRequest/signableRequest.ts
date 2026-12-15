@@ -7,7 +7,7 @@ import { HYPERLIQUID_CCTP_TYPE, OP_TYPE, POLYMARKET_PERPS_WITHDRAW_TYPE, SIGNATU
 import { PayeeKind, SignableRefusal } from "./enums"
 import { NotSignable } from "./errors"
 import { laMargeMessage, laMargeTyped } from "./lamargeRules"
-import { relayCallRule, relayTypedRule } from "./relayRules"
+import { relayCallRule, relayMessageRule, relayTypedRule } from "./relayRules"
 import { LIGHTER_REGISTRATION_MESSAGE } from "../lebroker/signer/model"
 import {
   asterApproval,
@@ -160,6 +160,10 @@ function laMargeSummary({ request, ...props }: RuleProps): SignSummary {
   // A move's Relay bridge out of Main's HyperCore account: held to the checks the signer holds a sub-account's to.
   if (payload.kind === SignaturePayloadKind.TYPED_DATA && payload.bridge !== undefined) {
     return relayTypedRule({ ...props, request, typedData: payload.typedData, bridge: payload.bridge })
+  }
+  // Out of Main's Lighter account: its transfer to Relay's account, held to the same checks.
+  if (payload.kind === SignaturePayloadKind.PERSONAL_MESSAGE && payload.bridge !== undefined) {
+    return relayMessageRule({ ...props, request, message: payload.message, bridge: payload.bridge, lamarge: payload.lamarge ?? null })
   }
   return payload.kind === SignaturePayloadKind.TYPED_DATA
     ? laMargeTyped({

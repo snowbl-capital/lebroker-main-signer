@@ -8,4 +8,7 @@ type AgentNamesProps = { name: string }
 
 type AsterWithdrawalChain = { chainId: number; name: string; token: string }
 
-export type { AgentNameProps, AgentNamesProps, AsterWithdrawalChain }
+/** An Aster request's `msg`, the account that signs it, and the chain id its domain names. */
+type WithdrawalEnvelopeProps = { msg: string; account: string; chainId: number }
+
+export type { AgentNameProps, AgentNamesProps, AsterWithdrawalChain, WithdrawalEnvelopeProps }

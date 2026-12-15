@@ -38,6 +38,7 @@ export {
   WITHDRAWAL_TYPES as ASTER_WITHDRAWAL_TYPES,
 } from "./aster/constants"
 export { agentName as asterAgentName, agentNames as asterAgentNames } from "./aster/labels"
+export { withdrawalEnvelope as asterWithdrawalEnvelope } from "./aster/signing"
 export { AsterAgentKind } from "./aster/enums"
 export {
   BRIDGE_URL as POLYMARKET_BRIDGE_URL,

@@ -55,6 +55,8 @@ enum MessageKind {
   LAMARGE_LIGHTER_KEY = "lamargeLighterKey",
   /** Lighter's owner message for a LaMarge take paid inside Lighter, to the maker who fills it. */
   LAMARGE_LIGHTER_TAKE = "lamargeLighterTake",
+  /** Lighter's owner message for a LaMarge move's bridge out of Lighter: a transfer to Relay's account. */
+  LAMARGE_LIGHTER_BRIDGE = "lamargeLighterBridge",
 }
 
 /**

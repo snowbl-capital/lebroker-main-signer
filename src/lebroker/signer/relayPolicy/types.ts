@@ -14,11 +14,14 @@ type CheckBridgeProps = {
   payer: string
   venueDeposit: ProvenVenueDeposit | undefined
   now: number
+  /** Out of Lighter, the account the transfer leaves from, which the order may refund on Lighter alone. */
+  payerAccount?: string | undefined
 } & LighterOwnersProps
 
 /**
- * The owner of each Lighter account the signing side read from Lighter itself, by index: Main's browser reads the one a
- * bridge pays; none where nothing was read, and a bridge into a Lighter account is then refused.
+ * The owner of each Lighter account the signing side read from Lighter itself, by index: Main's browser, and the signer
+ * for a sub-account's key, each read the one a bridge pays; none where nothing was read, and a bridge into a Lighter
+ * account is then refused.
  */
 type LighterOwnersProps = { lighterOwners?: ReadonlyMap<number, string> | undefined }
 
@@ -42,7 +45,7 @@ type OwnLighterAccountProps = { recipient: string; payer: string } & LighterOwne
 /** A move's recipient, as LaMarge writes it: an address, or a Lighter account's index. */
 type LighterAccountIndexProps = { recipient: string }
 
-/** A bridge Main is asked for, as the service sent it beside the request, not yet read. */
+/** A bridge a signing side is asked for, as the service sent it beside the request, not yet read. */
 type BridgeLighterAccountProps = { bridge: unknown }
 
 /** Where a refund to a bridge's recipient reaches it as the delivery does: on Relay's `chain`, in `currency` if named. */
@@ -105,11 +108,27 @@ type MainRelayCallProps = {
   now: number
 } & LighterOwnersProps
 
+/**
+ * Lighter's owner message for a bridge out of Lighter, the bridge it pays, and the index of LaMarge's Lighter key the
+ * signing side pins; otherwise as a bridge's typed request.
+ */
+type RelayLighterProps = {
+  message: string
+  bridge: RelayBridge | undefined
+  payer: string
+  venueDeposit: ProvenVenueDeposit | undefined
+  now: number
+  apiKey: number
+} & LighterOwnersProps
+
+/** Lighter's owner message Main's wallet is asked for a bridge out of Lighter, the bridge as the service sent it. */
+type MainRelayMessageProps = Omit<RelayLighterProps, "bridge"> & { bridge: unknown }
+
 type TypedProps = { typed: object; bridge: RelayBridge }
 
 type CallProps = { to: string; data: string; bridge: RelayBridge }
 
-type CheckProps = { request: SignRequest; venueDeposit?: ProvenVenueDeposit }
+type CheckProps = { request: SignRequest; venueDeposit?: ProvenVenueDeposit } & LighterOwnersProps
 
 type HypercoreBridgeProps = {
   recipient?: string
@@ -140,6 +159,12 @@ type LighterBridgeProps = { recipient?: number; refundTo?: string }
 /** A bridge's typed data Main's wallet is asked, and the Lighter accounts' owners its browser read. */
 type MainTypedProps = { typed: object; bridge: RelayBridge } & LighterOwnersProps
 
+/** In tests: what a case changes of the transfer a bridge out of Lighter asks. */
+type LighterTransferProps = { from?: number; key?: number; amount?: bigint; fee?: bigint; to?: number }
+
+/** In tests: Lighter's owner message of a bridge out of Lighter, and the bridge it pays. */
+type LighterMessageProps = { text: string; bridge?: RelayBridge }
+
 export type {
   AccountBridgeProps,
   BridgeCeilingProps,
@@ -154,9 +179,12 @@ export type {
   HypercoreBridgeProps,
   LighterAccountIndexProps,
   LighterBridgeProps,
+  LighterMessageProps,
+  LighterTransferProps,
   LighterOwnersProps,
   MainCallProps,
   MainRelayCallProps,
+  MainRelayMessageProps,
   MainRelayTypedProps,
   MainTypedProps,
   OwnLighterAccountProps,
@@ -164,6 +192,7 @@ export type {
   CreditedRefundProps,
   RefundsToProps,
   RelayCallProps,
+  RelayLighterProps,
   RelaySignedProps,
   RelayTypedProps,
   SameTypedProps,
