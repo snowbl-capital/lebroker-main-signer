@@ -4,7 +4,7 @@ import { z } from "zod"
 import { MAX_ENDPOINT_LENGTH, MAX_MESSAGE_LENGTH, UNSIGNED_DECIMAL } from "./constants"
 import { DepositProofVenue, MessageKind, SignRequestKind, VenueId } from "./enums"
 import { TakeDestination } from "./lamargePolicy/enums"
-import { SourceDex } from "./relayPolicy/enums"
+import { BridgeProvider, SourceDex } from "./relayPolicy/enums"
 import type { OpWire } from "./types"
 
 /** An EVM address, in any case: every schema of the signer reads one so. */
@@ -110,6 +110,13 @@ const relayBridge = z.strictObject({
   fromWallet: z.strictObject({ chain_id: z.number().int().positive(), token: address }).optional(),
   /** A HyperCore origin's dex, which its `SendAsset` leaves from; perps where the service names none. */
   sourceDex: z.enum(SourceDex).optional(),
+  /** The bridge's provider; Relay's where the service names none. */
+  provider: z.enum(BridgeProvider).optional(),
+  /**
+   * What the origin charged on top of the part, in the origin token's base units: Aster's withdrawal fee to the wallet
+   * the part leaves from, or Lighter's transfer fee; none where it charged nothing. The part's floor covers it too.
+   */
+  originFee: z.string().regex(UNSIGNED_DECIMAL).optional(),
   order: json,
 })
 
@@ -185,6 +192,8 @@ const personalMessageRequest = z.strictObject({
    * it for. The signer checks it itself.
    */
   venueDeposit: venueDepositProof.optional(),
+  /** The LaMarge move's bridge out of Lighter a transfer to Relay's account pays. */
+  bridge: relayBridge.optional(),
 })
 
 /** A whole number in decimal, as a transaction's amounts and gas travel: within 2^256. */

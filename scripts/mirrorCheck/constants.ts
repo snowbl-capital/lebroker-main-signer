@@ -78,6 +78,12 @@ const MIRRORED_FILES: readonly MirroredFile[] = [
   { mirror: "src/lebroker/signer/proof/constants.ts", source: "packages/signer/src/proof/constants.ts", whole: false },
   { mirror: "src/lebroker/signer/proof/proof.ts", source: "packages/signer/src/proof/proof.ts", whole: false },
   { mirror: "src/lebroker/signer/lighterPolicy/constants.ts", source: "packages/signer/src/lighterPolicy/constants.ts", whole: false },
+  ...["lighterPolicy", "types"].map(name => ({
+    mirror: `src/lebroker/signer/lighterPolicy/${name}.ts`,
+    source: `packages/signer/src/lighterPolicy/${name}.ts`,
+    whole: false,
+  })),
+  { mirror: "src/lebroker/venues/aster/signing.ts", source: "packages/signer/src/venues/aster/signing.ts", whole: false },
   { mirror: "src/lebroker/signer/lamargePolicy/constants.ts", source: "packages/signer/src/lamargePolicy/constants.ts", whole: false },
   { mirror: "src/lebroker/signer/lamargePolicy/enums.ts", source: "packages/signer/src/lamargePolicy/enums.ts", whole: false },
   {

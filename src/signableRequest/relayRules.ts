@@ -1,7 +1,7 @@
-import { mainRelayCall, mainRelayTyped, relayBridge, RelayPrimaryType } from "../lebroker/signer/relayPolicy/relayPolicy"
+import { mainRelayCall, mainRelayMessage, mainRelayTyped, relayBridge, RelayPrimaryType } from "../lebroker/signer/relayPolicy/relayPolicy"
 import { PayeeKind, RelayAction, SignableRefusal, SignSummaryLabel } from "./enums"
-import type { RelayCallRuleProps, RelaySummaryProps, RelayTypedRuleProps, SignSummary } from "./types"
-import { provenDeposit, refuse } from "./utils"
+import type { RelayCallRuleProps, RelayMessageRuleProps, RelaySummaryProps, RelayTypedRuleProps, SignSummary } from "./types"
+import { deploymentOf, provenDeposit, refuse } from "./utils"
 
 /** A bridge's prompt: the move it's part of, as LaMarge recorded it, and the part it carries. */
 function relaySummary({ bridge, action, chainId }: RelaySummaryProps): SignSummary {
@@ -61,4 +61,25 @@ function relayCallRule({ transaction, bridge, user, depositAddress, lighterAccou
   return relaySummary({ bridge, action: RelayAction.CALL, chainId: transaction.chainId })
 }
 
-export { relayCallRule, relayTypedRule }
+/**
+ * A bridge out of Main's Lighter account: the owner message of the transfer LaMarge's key, at the index of the
+ * deployment the request is for, sends to Relay's pinned account for the move's order, held to the same checks, Main
+ * the payer.
+ */
+function relayMessageRule({ message, bridge, lamarge, user, depositAddress, lighterAccounts, now }: RelayMessageRuleProps): SignSummary {
+  const decision = mainRelayMessage({
+    message,
+    bridge,
+    payer: user.address,
+    venueDeposit: provenDeposit({ depositAddress }),
+    lighterOwners: lighterAccounts,
+    now,
+    apiKey: deploymentOf({ lamarge }).lighterKeyIndex,
+  })
+  if (!decision.allowed) {
+    return refuse({ refusal: SignableRefusal.RELAY_BRIDGE })
+  }
+  return relaySummary({ bridge, action: RelayAction.LIGHTER, chainId: null })
+}
+
+export { relayCallRule, relayMessageRule, relayTypedRule }

@@ -270,6 +270,9 @@ type RelayRuleProps = RuleProps & { bridge: unknown }
 /** A bridge's typed data: its nonce mapping or its `SendAsset`. */
 type RelayTypedRuleProps = RelayRuleProps & { typedData: TypedDataPayload }
 
+/** A bridge's transfer out of Main's Lighter account: its owner message, and LaMarge's request context. */
+type RelayMessageRuleProps = RelayRuleProps & { message: string; lamarge: LaMargeRequestContext | null }
+
 /** A bridge's transaction from Main's wallet: its `approve` or its deposit. */
 type RelayCallRuleProps = RelayRuleProps & { transaction: { chainId: number; to: `0x${string}`; data: `0x${string}` } }
 
@@ -533,6 +536,7 @@ export type {
   RecipientSubAccountProps,
   RefuseProps,
   RelayCallRuleProps,
+  RelayMessageRuleProps,
   RelayRuleProps,
   RelaySummaryProps,
   RelayTypedRuleProps,

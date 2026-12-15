@@ -152,6 +152,8 @@ type SignaturePayload =
       depositVenue?: VenueId | undefined
       step?: SignatureStep | undefined
       attestation?: LaMargeAttestation | undefined
+      /** A LaMarge move's bridge out of Lighter its transfer to Relay pays, read by the signer's own schema. */
+      bridge?: unknown
     }
 
 export type {

@@ -8,6 +8,7 @@ import { getAddress } from "viem"
 import { formatDate } from "../helpers/formatDate/formatDate"
 import { sameAddress } from "../lebroker/web/helpers/sameAddress/sameAddress"
 import { sharedAccountName } from "../lebroker/web/helpers/sharedAccountName/sharedAccountName"
+import { LAMARGE_DEPLOYMENTS } from "./constants"
 import { PayeeKind, SignableRefusal, SignSummaryText } from "./enums"
 import { NotSignable } from "./errors"
 import type {
@@ -16,11 +17,13 @@ import type {
   AtMostProps,
   ChainOfProps,
   DeploymentEscrowsProps,
+  DeploymentOfProps,
   ExpectedDomainProps,
   ExpectedTypesProps,
   FeeNamedFillsProps,
   HexIndexProps,
   LaMargeCheckProps,
+  LaMargeDeploymentPins,
   Payee,
   ProvenDepositProps,
   QueryFieldsProps,
@@ -239,6 +242,15 @@ function takePayee({ recipient, user, depositAddress }: TakePayeeProps): Payee {
     : { address: recipient, kind: PayeeKind.DEPOSIT_ADDRESS, name: depositAddress?.venue ?? null }
 }
 
+/**
+ * The LaMarge deployment the request says it's for, among those Main signs for: what Main's sign-in, an Aster agent's
+ * approval and LaMarge's key on a Lighter transfer are held to, never another deployment's.
+ */
+function deploymentOf({ lamarge }: DeploymentOfProps): LaMargeDeploymentPins {
+  const own = LAMARGE_DEPLOYMENTS.find(known => known.appOrigin === lamarge?.appOrigin)
+  return own ?? refuse({ refusal: SignableRefusal.UNKNOWN_DEPLOYMENT })
+}
+
 export {
   allowedChain,
   amount,
@@ -262,4 +274,5 @@ export {
   ruleAccounts,
   provenDeposit,
   takePayee,
+  deploymentOf,
 }

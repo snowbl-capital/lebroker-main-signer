@@ -67,6 +67,45 @@ const WITHDRAWAL_ACTION = { type: "Withdraw", asterChain: "Mainnet" } as const
  * futures account's USDT balance is what Aster lets out.
  */
 const ARBITRUM_WITHDRAWAL: AsterWithdrawalChain = { chainId: 42161, name: "Arbitrum", token: "USDC" }
+const ETHEREUM_WITHDRAWAL: AsterWithdrawalChain = { chainId: 1, name: "ETH", token: "USDT" }
+const WITHDRAWAL_CHAINS: readonly AsterWithdrawalChain[] = [ARBITRUM_WITHDRAWAL, ETHEREUM_WITHDRAWAL]
+
+/**
+ * Where Aster pays a LaMarge move's withdrawal out, to the owner's own wallet: USDT on BSC, which LaMarge's bridge then
+ * leaves from. lebroker's own withdrawals use `WITHDRAWAL_CHAINS`.
+ */
+const BSC_WITHDRAWAL: AsterWithdrawalChain = { chainId: 56, name: "BSC", token: "USDT" }
+
+/** Every chain Aster pays a withdrawal out on, as an owner signs one: lebroker's own and LaMarge's. */
+const PAYOUT_CHAINS: readonly AsterWithdrawalChain[] = [BSC_WITHDRAWAL, ...WITHDRAWAL_CHAINS]
+
+/**
+ * The most an Aster withdrawal's fee may be, in USDC: Aster's quote, 0.51 announced and about 1 taken on 18 October
+ * 2026, and a margin. The signer reads no venue, so the quote can't be read live; a host asking more would pay
+ * Aster the account's funds.
+ */
+const MAX_WITHDRAWAL_FEE = 2
+
+/** An amount as Aster's requests write it: decimal digits, a fraction after a point. */
+const DECIMAL_AMOUNT = /^\d+(\.\d+)?$/
+
+/**
+ * The envelope Aster relays an owner's withdrawal in, as LaMarge's SDK writes it for the account to sign after the
+ * withdrawal itself: these fields, each once, in this order.
+ */
+const WITHDRAWAL_ENVELOPE_PARAMS: readonly string[] = [
+  "chainId",
+  "asset",
+  "amount",
+  "fee",
+  "receiver",
+  "userNonce",
+  "userSignature",
+  "signatureChainId",
+  "nonce",
+  "user",
+  "signer",
+]
 
 /** Collateral moves between spot and futures in the futures' margin asset. */
 const MARGIN_ASSET = "USDT"
@@ -76,7 +115,14 @@ export {
   AGENT_TTL_MS,
   APPROVAL_CHAIN_ID,
   ARBITRUM_WITHDRAWAL,
+  BSC_WITHDRAWAL,
   CONVERT_AGENT_NAME,
+  DECIMAL_AMOUNT,
+  ETHEREUM_WITHDRAWAL,
+  MAX_WITHDRAWAL_FEE,
+  PAYOUT_CHAINS,
+  WITHDRAWAL_CHAINS,
+  WITHDRAWAL_ENVELOPE_PARAMS,
   MARGIN_ASSET,
   MESSAGE_TYPES,
   SIGN_CHAIN_IDS,
